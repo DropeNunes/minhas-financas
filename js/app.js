@@ -1,8 +1,11 @@
-// Minhas Finanças — lê o dados.json do repositório privado (via API do GitHub, com token só de leitura
-// guardado neste aparelho) e mostra metas, gastos, cartão e fixos. Nenhum dado fica neste repositório público.
+// Minhas Finanças — lê o dados.json do repositório privado (via API do GitHub, com o token guardado neste
+// aparelho) e mostra metas, gastos, cartão e fixos. Nenhum dado fica neste repositório público.
+// A única coisa que o app grava é o ajustes.json (categorias escolhidas pelo Pedro).
+import { aplicar, escolher, destino, destinos, acharItem, nomeBalde } from './ajustes.js';
 const REPO = 'DropeNunes/minhas-financas-dados';
 const API = `https://api.github.com/repos/${REPO}/contents/dados.json`;
-const K_TOKEN = 'mf.token', K_CACHE = 'mf.dados', K_TAB = 'mf.tab';
+const API_AJ = `https://api.github.com/repos/${REPO}/contents/ajustes.json`;
+const K_AJ = 'mf.ajustes', K_TOKEN = 'mf.token', K_CACHE = 'mf.dados', K_TAB = 'mf.tab';
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view'), tabs = $('#tabs'), sheet = $('#sheet');
 
@@ -43,9 +46,36 @@ const ICON = {
 const svg = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
 
 const TABS = [['inicio', 'Início', 'home'], ['metas', 'Metas', 'goal'], ['gastos', 'Gastos', 'chart'], ['cartao', 'Cartão', 'card']];
-let D = null, tab = store.get(K_TAB) || 'inicio', erro = '', carregando = false;
+let D = null, AJ = { tx: {}, regras: {} }, tab = store.get(K_TAB) || 'inicio', erro = '', carregando = false;
 
 // ---------- dados ----------
+const cab = (extra) => ({ Authorization: `Bearer ${store.get(K_TOKEN)}`, 'X-GitHub-Api-Version': '2022-11-28', ...extra });
+const deB64 = (b) => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+const paraB64 = (t) => btoa(Array.from(new TextEncoder().encode(t), (c) => String.fromCharCode(c)).join(''));
+
+async function lerAjustes() {
+  const r = await fetch(API_AJ, { headers: cab({ Accept: 'application/vnd.github+json' }), cache: 'no-store' });
+  if (r.status === 404) return { sha: undefined, aj: { tx: {}, regras: {} } };
+  if (!r.ok) throw new Error(`GitHub respondeu ${r.status}. Tente de novo em instantes.`);
+  const j = await r.json();
+  return { sha: j.sha, aj: JSON.parse(deB64(j.content)) };
+}
+function usarAjustes(aj) { AJ = aj; store.set(K_AJ, JSON.stringify(aj)); if (D) aplicar(D, AJ); }
+
+// Relê o arquivo antes de gravar, para não perder escolha feita em outro aparelho ou pela rotina.
+async function gravarAjuste(item, balde, todos) {
+  for (let tentativa = 0; ; tentativa++) {
+    const { sha, aj } = await lerAjustes(), novo = escolher(aj, item, balde, todos);
+    const r = await fetch(API_AJ, { method: 'PUT', headers: cab({ Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ message: 'ajuste de categoria pelo app', content: paraB64(JSON.stringify(novo, null, 1) + '\n'), sha }) });
+    if (r.ok) return usarAjustes(novo);
+    if ((r.status === 409 || r.status === 422) && tentativa < 2) continue;
+    if (r.status === 401) throw new Error('Token recusado pelo GitHub (expirou ou foi apagado).');
+    if (r.status === 403 || r.status === 404) throw new Error('SEM_ESCRITA');
+    throw new Error(`GitHub respondeu ${r.status}. Tente de novo em instantes.`);
+  }
+}
+
 async function carregar() {
   const token = store.get(K_TOKEN);
   if (!token) return render();
@@ -53,9 +83,11 @@ async function carregar() {
   try {
     const r = await fetch(API, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' }, cache: 'no-store' });
     if (r.status === 401) throw new Error('Token recusado pelo GitHub (expirou ou foi apagado). Toque na engrenagem e cole um novo.');
-    if (r.status === 403 || r.status === 404) throw new Error('O token não enxerga o repositório minhas-financas-dados. Confira se ele dá acesso a esse repositório com Contents: Read-only.');
+    if (r.status === 403 || r.status === 404) throw new Error('O token não enxerga o repositório minhas-financas-dados. Confira se ele dá acesso a esse repositório na permissão Contents.');
     if (!r.ok) throw new Error(`GitHub respondeu ${r.status}. Tente de novo em instantes.`);
     const txt = await r.text(); D = JSON.parse(txt); store.set(K_CACHE, txt);
+    aplicar(D, AJ);
+    usarAjustes((await lerAjustes()).aj);
   } catch (e) {
     erro = e.message.includes('Failed to fetch') || e.name === 'TypeError' ? 'Sem conexão. Mostrando os últimos dados salvos.' : e.message;
   }
@@ -146,6 +178,13 @@ function telaMetas() {
   return h;
 }
 
+// Lançamento: vira botão quando dá para trocar a categoria.
+function linhaItem(i, sub = '') {
+  const edita = i.id && acharItem(D, i.id);
+  const corpo = `<div class="grow"><p class="t">${esc(i.desc)}</p><p class="d">${dia(i.data)}${sub ? ' · ' + esc(sub) : ''}</p></div><div class="val num${i.valor > 0 ? ' pos' : ''}">${brl(-i.valor)}</div>`;
+  return edita ? `<button class="row tap" data-item="${esc(i.id)}">${corpo}<span class="chev">›</span></button>` : `<div class="row">${corpo}</div>`;
+}
+
 let gastoMes = 'atual';
 function telaGastos() {
   const g = gastoMes === 'atual' ? D.gastos : D.gastosAnterior;
@@ -160,9 +199,9 @@ function telaGastos() {
       <div class="val"><p class="num t-${st(b.status)}" style="font-weight:600">${brl0(b.real)}</p><p class="d">de ${brl0(b.meta)}</p></div><span class="chev">›</span></button>`;
   if (est.length) h += `<h2>Estourou (${est.length})</h2><div class="list">${est.map(linha).join('')}</div>`;
   h += `<h2>Dentro da meta (${resto.length})</h2><div class="list">${resto.map(linha).join('')}</div>`;
-  if (g.fora?.length) h += `<h2>Fora do orçamento</h2><div class="list">${g.fora.map((f) => `<div class="row"><div class="grow"><p class="t">${esc(f.nome)}</p></div><div class="val num">${brl(f.valor)}</div></div>`).join('')}</div>`;
+  if (g.fora?.length) h += `<h2>Fora do orçamento</h2><div class="list">${g.fora.map((f) => `<button class="row tap" data-balde="${esc(f.balde)}"><div class="grow"><p class="t">${esc(f.nome)}</p></div><div class="val num">${brl(f.valor)}</div><span class="chev">›</span></button>`).join('')}</div>`;
   if (g.parcelamentosNovos?.length) h += `<h2>Parcelamentos novos no mês</h2><div class="list">${g.parcelamentosNovos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${dia(p.data)} · ${p.n}×</p></div><div class="val num">${brl(p.parcela)}</div></div>`).join('')}</div>`;
-  if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${dia(p.data)}</p></div><div class="val num">${brl(-p.valor)}</div></div>`).join('')}</div><p class="note">Diga ao Claude o que são; ele ajusta a regra.</p>`;
+  if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => linhaItem(p)).join('')}</div><p class="note">Toque para escolher a categoria.</p>`;
   const rec = D.recorrentes;
   h += `<h2>Gastos fixos · ${brl(rec.total)}/mês</h2><div class="list">${rec.itens.map((x) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p>
     <p class="d">${esc(x.tipo)} · ${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.variavel ? ' · varia' : ''}</p></div>
@@ -183,16 +222,16 @@ function telaCartao() {
     <p class="big round" style="font-size:30px">${brl(c.totalParceladoFuturo)}</p><p class="cap">depois da fatura aberta</p>
     <div class="cols">${meses.map((m) => `<div><span class="num">${m.total >= 1000 ? (m.total / 1000).toFixed(1).replace('.', ',') + 'k' : Math.round(m.total)}</span><i class="${m.cur ? 'cur' : ''}" style="height:${Math.max(m.total / max * 80, 3)}px"></i><span>${esc(mesNome(m.mes).slice(0, 3))}</span></div>`).join('')}</div></section>`;
   if (c.planos.length) h += `<h2>Compras parceladas</h2><div class="list">${c.planos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${brl(p.parcela)} × ${p.restantes} restantes · até ${esc(mesNome(p.ate))}</p></div><div class="val num">${brl(p.restante)}</div></div>`).join('')}</div>`;
-  h += `<h2>Lançamentos da fatura aberta (${a.itens.length})</h2><div class="list">${a.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.desc)}</p><p class="d">${dia(i.data)}${i.balde ? ' · ' + esc(i.balde.replace('Fora: ', '')) : ''}</p></div><div class="val num${i.valor > 0 ? ' pos' : ''}">${brl(-i.valor)}</div></div>`).join('')}</div>`;
+  h += `<h2>Lançamentos da fatura aberta (${a.itens.length})</h2><div class="list">${a.itens.map((i) => linhaItem(i, i.balde ? nomeBalde(i.balde).replace('Fora: ', '') : '')).join('')}</div>`;
   return h;
 }
 
 function telaSetup() {
   return `<div class="setup"><header class="lt"><div><p class="eyebrow">Primeiro acesso</p><h1>Minhas Finanças</h1></div></header>
-  <section class="card"><p>Os seus dados ficam num repositório <b>privado</b> do GitHub. Para este iPhone poder lê-los, cole um token só de leitura. Ele fica guardado só neste aparelho.</p>
+  <section class="card"><p>Os seus dados ficam num repositório <b>privado</b> do GitHub. Para este iPhone poder lê-los, cole um token que só acesse esse repositório. Ele fica guardado só neste aparelho.</p>
   <ol class="steps"><li>No GitHub: <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>.</li>
   <li>Repository access: <b>Only select repositories → minhas-financas-dados</b>.</li>
-  <li>Permissions → Repository → <b>Contents: Read-only</b>. Nada mais.</li>
+  <li>Permissions → Repository → <b>Contents: Read and write</b> (a escrita serve para salvar as categorias que você trocar). Nada mais.</li>
   <li>Gere, copie e cole aqui.</li></ol>
   <form id="f-token"><input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" required>
   <button class="btn" type="submit">Salvar e carregar</button></form>${erro ? `<p class="err">${esc(erro)}</p>` : ''}</section></div>`;
@@ -209,38 +248,79 @@ function render() {
 
 function abrirSheet(titulo, corpo) {
   sheet.innerHTML = `<div class="hd"><h3>${esc(titulo)}</h3><button data-act="close">OK</button></div><div class="bd">${corpo}</div>`;
-  sheet.showModal();
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
 }
 
+let baldeAberto = null, editando = null;
 function detalheBalde(nome) {
-  const g = gastoMes === 'atual' ? D.gastos : D.gastosAnterior, b = g.baldes.find((x) => x.balde === nome);
-  if (!b) return;
-  const corpo = `<section class="card"><p class="lbl">${esc(mesLongo(g.mes))}</p><p class="big round" style="font-size:32px">${brl(b.real)}<small>de ${brl0(b.meta)}</small></p>${bar(b.meta ? b.real / b.meta : 1, { fill: `c-${st(b.status)}` })}</section>
-    ${b.itens.length ? `<div class="list">${b.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.desc)}</p><p class="d">${dia(i.data)}</p></div><div class="val num${i.valor > 0 ? ' pos' : ''}">${brl(-i.valor)}</div></div>`).join('')}</div>` : '<p class="empty">Nenhum lançamento.</p>'}`;
-  abrirSheet(nome, corpo);
+  const g = gastoMes === 'atual' ? D.gastos : D.gastosAnterior, b = g.baldes.find((x) => x.balde === nome), f = !b && g.fora.find((x) => x.balde === nome);
+  baldeAberto = nome;
+  const itens = (b || f)?.itens || [];
+  const topo = b ? `<p class="big round" style="font-size:32px">${brl(b.real)}<small>de ${brl0(b.meta)}</small></p>${bar(b.meta ? b.real / b.meta : 1, { fill: `c-${st(b.status)}` })}`
+    : `<p class="big round" style="font-size:32px">${brl(f?.valor || 0)}</p><p class="cap">fora do orçamento</p>`;
+  abrirSheet(nomeBalde(nome), `<section class="card"><p class="lbl">${esc(mesLongo(g.mes))}</p>${topo}</section>
+    ${itens.length ? `<div class="list">${itens.map((i) => linhaItem(i)).join('')}</div><p class="note">Toque num lançamento para trocar a categoria.</p>` : '<p class="empty">Nenhum lançamento.</p>'}`);
+}
+
+function editarItem(id) {
+  const i = acharItem(D, id);
+  if (!i) return;
+  const d = destino(D, AJ, i);
+  editando = { id, todos: d.por === 'regra', salvando: false, erro: '' };
+  telaEditar();
+}
+function telaEditar() {
+  const i = acharItem(D, editando.id), d = destino(D, AJ, i), off = editando.salvando ? 'disabled' : '';
+  const op = (b) => `<button class="row tap" data-para="${esc(b)}" ${off} aria-pressed="${b === d.balde}"><div class="grow"><p class="t">${esc(nomeBalde(b))}</p></div>${b === d.balde ? '<span class="chk" aria-hidden="true">✓</span>' : ''}</button>`;
+  const todas = destinos(D);
+  abrirSheet('Categoria', `<section class="card"><p class="lbl">${esc(i.desc)}</p><p class="big round" style="font-size:32px">${brl(-i.valor)}</p><p class="cap">${dia(i.data)} · ${esc(nomeBalde(d.balde))}</p></section>
+    ${editando.erro ? `<p class="err" role="alert">${editando.erro === 'SEM_ESCRITA' ? 'Não salvou: o token deste iPhone só permite leitura. No GitHub, edite o token e mude <b>Contents</b> para <b>Read and write</b>. Depois, tente de novo.' : esc(editando.erro)}</p>` : ''}
+    <div class="list"><label class="row"><div class="grow"><p class="t">Usar sempre neste lugar</p><p class="d">Vale para todos os lançamentos com esta descrição</p></div><input type="checkbox" class="sw" id="todos" ${editando.todos ? 'checked' : ''} ${off}></label></div>
+    <h2>${editando.salvando ? 'Salvando…' : 'Mover para'}</h2><div class="list">${todas.filter((b) => !b.startsWith('Fora: ')).map(op).join('')}</div>
+    <h2>Fora do orçamento</h2><div class="list">${todas.filter((b) => b.startsWith('Fora: ')).map(op).join('')}</div>
+    ${d.por !== 'auto' ? `<button class="btn sec" data-act="auto" ${off}>Voltar ao automático (${esc(nomeBalde(i.auto))})</button>` : ''}`);
+}
+async function mover(balde) {
+  if (!editando || editando.salvando) return;
+  const e = editando, i = acharItem(D, e.id);
+  e.salvando = true; e.erro = ''; telaEditar();
+  try { await gravarAjuste(i, balde, e.todos); }
+  catch (x) { e.erro = x.name === 'TypeError' ? 'Não salvou: sem conexão.' : x.message; }
+  e.salvando = false;
+  render();
+  if (editando !== e || !sheet.open) return;
+  if (e.erro) return telaEditar();
+  editando = null;
+  if (baldeAberto) detalheBalde(baldeAberto); else sheet.close();
 }
 
 function config() {
   abrirSheet('Configurações', `<div class="list"><div class="row"><div class="grow"><p class="t">Dados bancários</p><p class="d">${D ? esc(new Date(D.ultimaSync).toLocaleString('pt-BR')) : '—'}</p></div></div>
     <div class="row"><div class="grow"><p class="t">Gerado pela rotina</p><p class="d">${D ? esc(new Date(D.geradoEm).toLocaleString('pt-BR')) : '—'}</p></div></div></div>
-    <p class="note" style="margin:0 4px 14px">A rotina na nuvem atualiza os bancos a cada 4 dias (limite do Open Finance) e reconstrói os dados. Para mudar metas, prazos ou categorias, peça ao Claude no projeto Financeiro.</p>
+    <p class="note" style="margin:0 4px 14px">A rotina na nuvem atualiza os bancos a cada 4 dias (limite do Open Finance) e reconstrói os dados. Para trocar a categoria de um gasto, toque nele. Metas e prazos: peça ao Claude no projeto Financeiro.</p>
     <button class="btn dan" data-act="logout">Remover o token deste iPhone</button>`);
 }
 
 // ---------- eventos ----------
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-tab],[data-act],[data-go],[data-mes],[data-balde]');
+  const t = e.target.closest('[data-tab],[data-act],[data-go],[data-mes],[data-balde],[data-item],[data-para]');
   if (!t) return;
   if (t.dataset.tab || t.dataset.go) { tab = t.dataset.tab || t.dataset.go; store.set(K_TAB, tab); render(); window.scrollTo(0, 0); return; }
   if (t.dataset.mes) { gastoMes = t.dataset.mes; render(); return; }
+  if (t.dataset.item) { if (!sheet.open) baldeAberto = null; return editarItem(t.dataset.item); }
+  if (t.dataset.para) return mover(t.dataset.para);
   if (t.dataset.balde) return detalheBalde(t.dataset.balde);
   const a = t.dataset.act;
   if (a === 'reload') carregar();
   else if (a === 'config') config();
+  else if (a === 'auto') mover(null);
   else if (a === 'close') sheet.close();
-  else if (a === 'logout') { store.del(K_TOKEN); store.del(K_CACHE); D = null; sheet.close(); render(); }
+  else if (a === 'logout') { store.del(K_TOKEN); store.del(K_CACHE); store.del(K_AJ); D = null; AJ = { tx: {}, regras: {} }; sheet.close(); render(); }
 });
 sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
+sheet.addEventListener('change', (e) => { if (e.target.id === 'todos' && editando) editando.todos = e.target.checked; });
+sheet.addEventListener('close', () => { baldeAberto = null; editando = null; });
 document.addEventListener('submit', (e) => {
   if (e.target.id !== 'f-token') return;
   e.preventDefault();
@@ -251,6 +331,6 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && D && Date.now() - new Date(D.geradoEm) > 3 * 36e5) carregar(); });
 
 // ---------- início ----------
-try { const c = store.get(K_CACHE); if (c) D = JSON.parse(c); } catch {}
+try { const c = store.get(K_CACHE); if (c) D = JSON.parse(c); const j = store.get(K_AJ); if (j) AJ = JSON.parse(j); if (D) aplicar(D, AJ); } catch {}
 render(); carregar();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

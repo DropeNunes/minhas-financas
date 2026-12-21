@@ -121,3 +121,11 @@ dialog.sheet::backdrop { background: #0006; }
 ol.steps { padding-left: 20px; margin: 10px 0; font-size: 15px; line-height: 1.45; }
 .err { color: var(--red); font-size: 15px; margin: 8px 4px; }
 .empty { text-align: center; color: var(--label2); padding: 40px 16px; }
+
+/* trocar categoria */
+.chk { color: var(--blue); font-weight: 700; }
+button:disabled { opacity: .5; }
+.sw { -webkit-appearance: none; appearance: none; width: 51px; height: 31px; border-radius: 99px; background: var(--fill); position: relative; margin: 0; flex: none; transition: background .2s; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0003; transition: transform .2s; }
+.sw:checked { background: var(--green); }
+.sw:checked::after { transform: translateX(20px); }

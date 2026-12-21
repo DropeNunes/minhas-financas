@@ -1,0 +1,62 @@
+// Categorias escolhidas no app. Refaz a mesma conta do scripts/build.py (repo de dados) para a mudança aparecer na hora.
+// ajustes = { tx: { idDoLancamento: balde }, regras: { estabelecimento: balde } }; tx vale mais que regra, regra mais que o automático.
+export const FORA = { 'Fora: viagem': 'Viagem', 'Fora: seguro/IPVA': 'Seguro e IPVA' };
+export const nomeBalde = (b) => FORA[b] || b;
+const r2 = (v) => Math.round(v * 100) / 100;
+const soma = (L) => r2(-L.reduce((s, i) => s + i.valor, 0));
+
+export const itensDoMes = (g) => [...g.baldes, ...(g.fora || [])].flatMap((b) => b.itens || []).filter((i) => i.id && i.auto);
+export const acharItem = (D, id) => [D.gastos, D.gastosAnterior].flatMap(itensDoMes).find((i) => i.id === id);
+export const destinos = (D) => [...D.gastos.baldes.map((b) => b.balde), ...Object.keys(FORA)];
+
+export function destino(D, aj, i) {
+  const ok = destinos(D);
+  if (ok.includes(aj.tx?.[i.id])) return { balde: aj.tx[i.id], por: 'tx' };
+  if (ok.includes(aj.regras?.[i.chave])) return { balde: aj.regras[i.chave], por: 'regra' };
+  return { balde: i.auto, por: 'auto' };
+}
+
+export function aplicar(D, aj) {
+  if (!itensDoMes(D.gastos).length && !itensDoMes(D.gastosAnterior).length) return D; // dados de antes desta versão
+  const onde = {};
+  for (const g of [D.gastos, D.gastosAnterior]) {
+    const grupos = {}, semCat = [];
+    for (const i of itensDoMes(g)) {
+      const d = destino(D, aj, i);
+      onde[i.id] = d.balde; (grupos[d.balde] ||= []).push(i);
+      if (i.semCat && d.por === 'auto') semCat.push(i);
+    }
+    const ord = (L) => L.sort((a, b) => b.data.localeCompare(a.data));
+    for (const b of g.baldes) {
+      b.itens = ord(grupos[b.balde] || []); b.real = soma(b.itens);
+      const p = b.meta ? b.real / b.meta : (b.real > 0 ? 1 : 0);
+      b.pct = Math.round(p * 1000) / 1000; b.status = p > 1 ? 'estourou' : p >= .8 ? 'atencao' : 'ok';
+    }
+    g.fora = Object.keys(FORA).filter((n) => grupos[n]).map((n) => ({ balde: n, nome: FORA[n], valor: soma(grupos[n]), itens: ord(grupos[n]) }));
+    g.total = r2(g.baldes.reduce((s, b) => s + b.real, 0));
+    g.naoIdentificados = semCat;
+  }
+  const g = D.gastos;
+  const lin = g.baldes.filter((b) => g.lineares.includes(b.balde)).reduce((s, b) => s + b.real, 0);
+  g.projecao = r2(g.total + (g.diaRef < g.diasMes ? lin / g.diaRef * (g.diasMes - g.diaRef) : 0));
+  D.resumo.gastoMes = g.total; D.resumo.projecaoMes = g.projecao;
+  for (const i of D.cartao.aberta.itens) if (onde[i.id]) i.balde = onde[i.id];
+  const outros = D.alertas.filter((a) => !a.tipo), novos = [];
+  for (const b of g.baldes) {
+    if (b.status === 'estourou') novos.push({ tipo: 'balde', nivel: 'vermelho', texto: `${b.balde}: estourou (R$ ${Math.round(b.real)} de R$ ${Math.round(b.meta)})` });
+    else if (b.status === 'atencao') novos.push({ tipo: 'balde', nivel: 'laranja', texto: `${b.balde}: ${Math.round(b.pct * 100)}% da meta` });
+  }
+  if (g.naoIdentificados.length) outros.push({ tipo: 'semcat', nivel: 'cinza', texto: `${g.naoIdentificados.length} lançamento(s) sem categoria este mês` });
+  D.alertas = [...novos, ...outros];
+  return D;
+}
+
+// Devolve um ajustes novo com a escolha feita (balde null = voltar ao automático).
+export function escolher(aj, i, balde, todos) {
+  const n = { ...aj, tx: { ...aj.tx }, regras: { ...aj.regras } };
+  delete n.tx[i.id];
+  if (balde == null) delete n.regras[i.chave];
+  else if (todos) n.regras[i.chave] = balde;
+  else n.tx[i.id] = balde;
+  return n;
+}
