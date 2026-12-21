@@ -1,7 +1,7 @@
 // Minhas Finanças — lê o dados.json do repositório privado (via API do GitHub, com o token guardado neste
 // aparelho) e mostra metas, gastos, cartão e fixos. Nenhum dado fica neste repositório público.
 // A única coisa que o app grava é o ajustes.json (categorias escolhidas pelo Pedro).
-import { aplicar, escolher, destino, destinos, acharItem, nomeBalde } from './ajustes.js';
+import { aplicar, escolher, destino, destinos, acharItem, ENTRADAS } from './ajustes.js';
 const REPO = 'DropeNunes/minhas-financas-dados';
 const API = `https://api.github.com/repos/${REPO}/contents/dados.json`;
 const API_AJ = `https://api.github.com/repos/${REPO}/contents/ajustes.json`;
@@ -32,7 +32,7 @@ const quando = (iso) => {
   const d = Math.round(h / 24);
   return d === 1 ? 'ontem' : `há ${d} dias`;
 };
-const st = (s) => s === 'estourou' ? 'ex' : s === 'atencao' ? 'at' : 'ok';
+const st = (s) => s === 'semmeta' ? 'nd' : s === 'estourou' ? 'ex' : s === 'atencao' ? 'at' : 'ok';
 const bar = (p, o = {}) => `<div class="bar ${o.thin ? 'thin' : ''}"><i class="${o.fill || ''}" style="width:${Math.min(Math.max(p || 0, 0), 1) * 100}%;${o.color ? 'background:' + o.color : ''}"></i>${o.mark != null ? `<b style="left:calc(${Math.min(o.mark, 1) * 100}% - 1px)"></b>` : ''}</div>`;
 
 const ICON = {
@@ -178,6 +178,8 @@ function telaMetas() {
   return h;
 }
 
+const abatido = (b) => (b.itens || []).filter((i) => i.abate).reduce((s, i) => s + i.valor, 0); // recebido que desconta da categoria
+
 // Lançamento: vira botão quando dá para trocar a categoria.
 function linhaItem(i, sub = '') {
   const edita = i.id && acharItem(D, i.id);
@@ -193,13 +195,14 @@ function telaGastos() {
   const s = g.total > g.meta ? 'ex' : g.total > g.meta * .8 ? 'at' : 'ok';
   h += `<section class="card"><p class="lbl">Total variável</p><p class="big round">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>${bar(g.total / g.meta, { fill: `c-${s}` })}
     <p class="cap" style="margin-top:8px">${g.total > g.meta ? `Passou ${brl0(g.total - g.meta)} da meta` : `Livre: ${brl0(g.meta - g.total)}`}${g.projecao ? ` · projeção ${brl0(g.projecao)}` : ''}</p></section>`;
-  const est = g.baldes.filter((b) => b.status === 'estourou'), resto = g.baldes.filter((b) => b.status !== 'estourou');
-  const linha = (b) => `<button class="row tap" data-balde="${esc(b.balde)}"><div class="grow"><p class="t">${esc(b.balde)}</p>
-      ${bar(b.meta ? b.real / b.meta : (b.real ? 1 : 0), { thin: true, fill: `c-${st(b.status)}` })}</div>
-      <div class="val"><p class="num t-${st(b.status)}" style="font-weight:600">${brl0(b.real)}</p><p class="d">de ${brl0(b.meta)}</p></div><span class="chev">›</span></button>`;
+  const est = g.baldes.filter((b) => b.status === 'estourou'), sem = g.baldes.filter((b) => b.meta == null), resto = g.baldes.filter((b) => b.status !== 'estourou' && b.meta != null);
+  const linha = (b) => { const a = abatido(b); return `<button class="row tap" data-balde="${esc(b.balde)}"><div class="grow"><p class="t">${esc(b.balde)}</p>
+      ${a ? `<p class="d">${brl0(b.real + a)} − ${brl0(a)} recebidos</p>` : ''}${b.meta == null ? '' : bar(b.meta ? b.real / b.meta : (b.real ? 1 : 0), { thin: true, fill: `c-${st(b.status)}` })}</div>
+      <div class="val"><p class="num t-${st(b.status)}" style="font-weight:600">${brl0(b.real)}</p><p class="d">${b.meta == null ? 'sem meta' : `de ${brl0(b.meta)}`}</p></div><span class="chev">›</span></button>`; };
   if (est.length) h += `<h2>Estourou (${est.length})</h2><div class="list">${est.map(linha).join('')}</div>`;
   h += `<h2>Dentro da meta (${resto.length})</h2><div class="list">${resto.map(linha).join('')}</div>`;
-  if (g.fora?.length) h += `<h2>Fora do orçamento</h2><div class="list">${g.fora.map((f) => `<button class="row tap" data-balde="${esc(f.balde)}"><div class="grow"><p class="t">${esc(f.nome)}</p></div><div class="val num">${brl(f.valor)}</div><span class="chev">›</span></button>`).join('')}</div>`;
+  if (sem.length) h += `<h2>Ainda sem meta</h2><div class="list">${sem.map(linha).join('')}</div>`;
+  if (g.entradas?.length) h += `<h2>Dinheiro recebido</h2><div class="list">${g.entradas.map((i) => linhaItem(i)).join('')}</div><p class="note">Não entra na conta dos gastos. Toque para abater de uma categoria.</p>`;
   if (g.parcelamentosNovos?.length) h += `<h2>Parcelamentos novos no mês</h2><div class="list">${g.parcelamentosNovos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${dia(p.data)} · ${p.n}×</p></div><div class="val num">${brl(p.parcela)}</div></div>`).join('')}</div>`;
   if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => linhaItem(p)).join('')}</div><p class="note">Toque para escolher a categoria.</p>`;
   const rec = D.recorrentes;
@@ -222,7 +225,7 @@ function telaCartao() {
     <p class="big round" style="font-size:30px">${brl(c.totalParceladoFuturo)}</p><p class="cap">depois da fatura aberta</p>
     <div class="cols">${meses.map((m) => `<div><span class="num">${m.total >= 1000 ? (m.total / 1000).toFixed(1).replace('.', ',') + 'k' : Math.round(m.total)}</span><i class="${m.cur ? 'cur' : ''}" style="height:${Math.max(m.total / max * 80, 3)}px"></i><span>${esc(mesNome(m.mes).slice(0, 3))}</span></div>`).join('')}</div></section>`;
   if (c.planos.length) h += `<h2>Compras parceladas</h2><div class="list">${c.planos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${brl(p.parcela)} × ${p.restantes} restantes · até ${esc(mesNome(p.ate))}</p></div><div class="val num">${brl(p.restante)}</div></div>`).join('')}</div>`;
-  h += `<h2>Lançamentos da fatura aberta (${a.itens.length})</h2><div class="list">${a.itens.map((i) => linhaItem(i, i.balde ? nomeBalde(i.balde).replace('Fora: ', '') : '')).join('')}</div>`;
+  h += `<h2>Lançamentos da fatura aberta (${a.itens.length})</h2><div class="list">${a.itens.map((i) => linhaItem(i, i.balde ? i.balde.replace('Fora: ', '') : '')).join('')}</div>`;
   return h;
 }
 
@@ -254,12 +257,13 @@ function abrirSheet(titulo, corpo) {
 
 let baldeAberto = null, editando = null;
 function detalheBalde(nome) {
-  const g = gastoMes === 'atual' ? D.gastos : D.gastosAnterior, b = g.baldes.find((x) => x.balde === nome), f = !b && g.fora.find((x) => x.balde === nome);
+  const g = gastoMes === 'atual' ? D.gastos : D.gastosAnterior, b = g.baldes.find((x) => x.balde === nome);
+  if (!b) return sheet.close();
   baldeAberto = nome;
-  const itens = (b || f)?.itens || [];
-  const topo = b ? `<p class="big round" style="font-size:32px">${brl(b.real)}<small>de ${brl0(b.meta)}</small></p>${bar(b.meta ? b.real / b.meta : 1, { fill: `c-${st(b.status)}` })}`
-    : `<p class="big round" style="font-size:32px">${brl(f?.valor || 0)}</p><p class="cap">fora do orçamento</p>`;
-  abrirSheet(nomeBalde(nome), `<section class="card"><p class="lbl">${esc(mesLongo(g.mes))}</p>${topo}</section>
+  const itens = b.itens || [], a = abatido(b);
+  const topo = `<p class="big round" style="font-size:32px">${brl(b.real)}${b.meta == null ? '' : `<small>de ${brl0(b.meta)}</small>`}</p>${b.meta == null ? '<p class="cap">sem meta definida</p>' : bar(b.meta ? b.real / b.meta : 1, { fill: `c-${st(b.status)}` })}
+    ${a ? `<div class="kv"><span>Total pago</span><span>${brl(b.real + a)}</span><span>Recebido de volta</span><span style="color:var(--green)">−${brl(a)}</span></div>` : ''}`;
+  abrirSheet(nome, `<section class="card"><p class="lbl">${esc(mesLongo(g.mes))}</p>${topo}</section>
     ${itens.length ? `<div class="list">${itens.map((i) => linhaItem(i)).join('')}</div><p class="note">Toque num lançamento para trocar a categoria.</p>` : '<p class="empty">Nenhum lançamento.</p>'}`);
 }
 
@@ -272,14 +276,13 @@ function editarItem(id) {
 }
 function telaEditar() {
   const i = acharItem(D, editando.id), d = destino(D, AJ, i), off = editando.salvando ? 'disabled' : '';
-  const op = (b) => `<button class="row tap" data-para="${esc(b)}" ${off} aria-pressed="${b === d.balde}"><div class="grow"><p class="t">${esc(nomeBalde(b))}</p></div>${b === d.balde ? '<span class="chk" aria-hidden="true">✓</span>' : ''}</button>`;
+  const op = (b) => `<button class="row tap" data-para="${esc(b)}" ${off} aria-pressed="${b === d.balde}"><div class="grow"><p class="t">${b === ENTRADAS ? 'Não abater de nada' : esc(b)}</p></div>${b === d.balde ? '<span class="chk" aria-hidden="true">✓</span>' : ''}</button>`;
   const todas = destinos(D);
-  abrirSheet('Categoria', `<section class="card"><p class="lbl">${esc(i.desc)}</p><p class="big round" style="font-size:32px">${brl(-i.valor)}</p><p class="cap">${dia(i.data)} · ${esc(nomeBalde(d.balde))}</p></section>
+  abrirSheet('Categoria', `<section class="card"><p class="lbl">${esc(i.desc)}</p><p class="big round" style="font-size:32px">${brl(-i.valor)}</p><p class="cap">${dia(i.data)} · ${esc(d.balde)}</p></section>
     ${editando.erro ? `<p class="err" role="alert">${editando.erro === 'SEM_ESCRITA' ? 'Não salvou: o token deste iPhone só permite leitura. No GitHub, edite o token e mude <b>Contents</b> para <b>Read and write</b>. Depois, tente de novo.' : esc(editando.erro)}</p>` : ''}
     <div class="list"><label class="row"><div class="grow"><p class="t">Usar sempre neste lugar</p><p class="d">Vale para todos os lançamentos com esta descrição</p></div><input type="checkbox" class="sw" id="todos" ${editando.todos ? 'checked' : ''} ${off}></label></div>
-    <h2>${editando.salvando ? 'Salvando…' : 'Mover para'}</h2><div class="list">${todas.filter((b) => !b.startsWith('Fora: ')).map(op).join('')}</div>
-    <h2>Fora do orçamento</h2><div class="list">${todas.filter((b) => b.startsWith('Fora: ')).map(op).join('')}</div>
-    ${d.por !== 'auto' ? `<button class="btn sec" data-act="auto" ${off}>Voltar ao automático (${esc(nomeBalde(i.auto))})</button>` : ''}`);
+    <h2>${editando.salvando ? 'Salvando…' : i.abate ? 'Abater de' : 'Mover para'}</h2><div class="list">${(i.abate ? [...todas, ENTRADAS] : todas).map(op).join('')}</div>
+    ${d.por !== 'auto' ? `<button class="btn sec" data-act="auto" ${off}>Voltar ao automático (${esc(i.auto)})</button>` : ''}`);
 }
 async function mover(balde) {
   if (!editando || editando.salvando) return;
