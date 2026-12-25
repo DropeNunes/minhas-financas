@@ -222,7 +222,7 @@ function telaGastos() {
   if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => linhaItem(p)).join('')}</div><p class="note">Toque para escolher a categoria.</p>`;
   const rec = D.recorrentes;
   h += `<h2>Gastos fixos · ${brl(rec.total)}/mês</h2><div class="list">${rec.itens.map((x) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p>
-    <p class="d">${esc(x.tipo)} · ${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.variavel ? ' · varia' : ''}</p></div>
+    <p class="d">${esc(x.tipo)} · ${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.variavel ? ' · varia' : ''}${x.vence ? ` · vence ${dia(x.vence)}` : ''}</p></div>
     <div class="val"><p class="num">${brl(x.valor)}</p><p class="d" style="color:${x.esteMes ? 'var(--green)' : 'var(--label2)'}">${x.esteMes ? 'cobrado' : 'a cobrar'}</p></div></div>`).join('')}</div>`;
   return h;
 }
