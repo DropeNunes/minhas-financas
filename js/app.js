@@ -116,6 +116,7 @@ function telaInicio() {
     <div class="tile"><p class="k">Fatura aberta</p><p class="v round">${brl0(r.faturaAberta)}</p><p class="s">${r.faturaAPagar ? `Fechada: ${brl0(r.faturaAPagar.total - r.faturaAPagar.pago)} vence ${dia(r.faturaAPagar.vence)}` : `fatura de ${esc(mesNome(D.cartao.aberta.mes))}`}</p></div>
     <div class="tile"><p class="k">Reserva de emergência</p><p class="v round">${brl0(r.reservaEmergencia)}</p><p class="s">com liquidez</p></div>
     <div class="tile"><p class="k">Fixos por mês</p><p class="v round">${brl0(r.recorrentesMes)}</p><p class="s">academia, streaming, contas</p></div></div>`;
+  h += cartaoPrevisao(D.previsao);
   h += `<h2>Metas até ${esc(mesNome(D.metas[0]?.prazo))}</h2><div class="list">`;
   for (const m of D.metas) {
     const cor = ['var(--blue)', 'var(--orange)', 'var(--green)'][m.ordem - 1] || 'var(--gray)';
@@ -132,6 +133,20 @@ function telaInicio() {
   }
   h += `<p class="note">Saldos e gastos vêm do Open Finance (Belvo). A FHE é informada à mão porque a Poupex não está no Open Finance. ${esc(D.fixosFora || '')}</p>`;
   return h;
+}
+
+// Só aparece quando o holerite do próximo salário já foi lançado no repo de dados.
+function cartaoPrevisao(p) {
+  if (!p) return '';
+  const falta = p.resultado < 0, menos = (v) => (v > 0 ? `−${brl0(v)}` : brl0(Math.abs(v)));
+  const linha = (k, v) => `<span>${k}</span><span>${v}</span>`;
+  return `<section class="card"><p class="lbl">Previsão de ${esc(mesLongo(p.mes))}</p>
+    <p class="big round">${brl0(p.disponivel)}<small>para gastar</small></p>
+    <p class="cap">${falta ? `Faltam <b class="t-ex">${brl0(-p.resultado)}</b>` : `Sobram <b class="t-ok">${brl0(p.resultado)}</b>`} para o orçamento de ${brl0(p.orcamento)}</p>
+    <div class="kv">${linha('Na conta', brl0(p.saldoContas))}${linha(`Fatura de ${esc(mesNome(p.mes))}`, menos(p.fatura))}
+    ${p.comprasDepois ? linha('Compras na fatura seguinte', menos(p.comprasDepois)) : ''}
+    ${p.restoMes ? linha(`Até o fim de ${esc(mesNome(p.mesAtual))}, no ritmo atual`, menos(p.restoMes)) : ''}
+    ${linha(`Salário em ${dia(p.credito)}`, `+${brl0(p.salario)}`)}</div></section>`;
 }
 
 function spark(hist, cor) {
@@ -207,7 +222,7 @@ function telaGastos() {
   if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => linhaItem(p)).join('')}</div><p class="note">Toque para escolher a categoria.</p>`;
   const rec = D.recorrentes;
   h += `<h2>Gastos fixos · ${brl(rec.total)}/mês</h2><div class="list">${rec.itens.map((x) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p>
-    <p class="d">${esc(x.tipo)} · ${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.variavel ? ' · varia' : ''}</p></div>
+    <p class="d">${esc(x.tipo)} · ${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.variavel ? ' · varia' : ''}${x.vence ? ` · vence ${dia(x.vence)}` : ''}</p></div>
     <div class="val"><p class="num">${brl(x.valor)}</p><p class="d" style="color:${x.esteMes ? 'var(--green)' : 'var(--label2)'}">${x.esteMes ? 'cobrado' : 'a cobrar'}</p></div></div>`).join('')}</div>`;
   return h;
 }
