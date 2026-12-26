@@ -47,7 +47,7 @@ const ICON = {
 const svg = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
 
 const TABS = [['inicio', 'Início', 'home'], ['metas', 'Metas', 'goal'], ['gastos', 'Gastos', 'chart'], ['cartao', 'Cartão', 'card']];
-let D = null, AJ = { tx: {}, regras: {} }, tab = store.get(K_TAB) || 'inicio', erro = '', carregando = false;
+let D = null, AJ = { tx: {}, regras: {} }, tab = store.get(K_TAB) || 'inicio', erro = '', aviso = '', carregando = false;
 
 // ---------- dados ----------
 const cab = (extra) => ({ Authorization: `Bearer ${store.get(K_TOKEN)}`, 'X-GitHub-Api-Version': '2022-11-28', ...extra });
@@ -100,106 +100,81 @@ function header(titulo, eyebrow) {
   return `<header class="lt"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(titulo)}</h1></div>
     <div style="display:flex;gap:8px"><button class="tb${carregando ? ' spin' : ''}" data-act="reload" aria-label="Atualizar">${svg('refresh')}</button>
     <button class="tb" data-act="config" aria-label="Configurações">${svg('gear')}</button></div></header>
-    ${erro ? `<p class="err">${esc(erro)}</p>` : ''}`;
+    ${erro ? `<p class="err">${esc(erro)}</p>` : aviso ? `<p class="note" style="margin:-6px 4px 14px" role="status">${esc(aviso)}</p>` : ''}`;
 }
-const syncTxt = () => D ? `Bancos ${quando(D.ultimaSync)} · app ${quando(D.geradoEm)}` : '';
+const syncTxt = () => D ? `Bancos atualizados ${quando(D.ultimaSync)}` : '';
+const mesSo = (ym) => mesLongo(ym).split(' ')[0];
+
+// Bloco que abre com um toque. O que está aberto fica em `abertos`, para não fechar quando a tela é refeita.
+const abertos = new Set(['fut-0']);
+const abre = (id, cls, topo, corpo) => `<details class="mais ${cls}" data-abre="${esc(id)}"${abertos.has(id) ? ' open' : ''}><summary class="${topo.link ? 'link' : 'row tap'}">${topo.link ? esc(topo.link)
+  : `<div class="grow"><p class="t">${esc(topo.t)}</p></div>${topo.v ? `<div class="val num ${topo.cor || ''}">${topo.v}</div>` : ''}<span class="chev" aria-hidden="true">›</span>`}</summary>${corpo}</details>`;
 
 function telaInicio() {
-  const r = D.resumo, g = D.gastos, fracMes = g.dia / g.diasMes;
-  const statusMes = g.projecao > g.meta ? 'ex' : g.total > g.meta * fracMes * 1.1 ? 'at' : 'ok';
-  let h = header('Minhas Finanças', syncTxt());
-  h += `<section class="card"><p class="lbl">Gasto variável em ${esc(mesLongo(g.mes))}</p>
-    <p class="big round">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>
-    ${bar(g.total / g.meta, { fill: `c-${statusMes}`, mark: fracMes })}
-    <p class="cap" style="margin-top:8px">No ritmo atual fecha em <b class="t-${statusMes}">${brl0(g.projecao)}</b> · dia ${g.dia} de ${g.diasMes}</p></section>`;
-  h += `<div class="grid2">
-    <div class="tile"><p class="k">Na conta</p><p class="v round">${brl0(r.saldoContas)}</p><p class="s">${D.contas.map((c) => `${esc(c.banco)} ${brl0(c.saldo)}`).join(' · ')}</p></div>
-    <div class="tile"><p class="k">Fatura aberta</p><p class="v round">${brl0(r.faturaAberta)}</p><p class="s">${r.faturaAPagar ? `Fechada: ${brl0(r.faturaAPagar.total - r.faturaAPagar.pago)} vence ${dia(r.faturaAPagar.vence)}` : `fatura de ${esc(mesNome(D.cartao.aberta.mes))}`}</p></div>
-    <div class="tile"><p class="k">Reserva de emergência</p><p class="v round">${brl0(r.reservaEmergencia)}</p><p class="s">com liquidez</p></div>
-    <div class="tile"><p class="k">Fixos por mês</p><p class="v round">${brl0(r.recorrentesMes)}</p><p class="s">academia, streaming, contas</p></div></div>`;
-  h += cartaoPrevisao(D.previsao, D.futuros && D.futuros.caixa);
-  h += `<h2>Metas até ${esc(mesNome(D.metas[0]?.prazo))}</h2><div class="list">`;
-  for (const m of D.metas) {
-    const cor = ['var(--blue)', 'var(--orange)', 'var(--green)'][m.ordem - 1] || 'var(--gray)';
-    const sub = m.tipo === 'divida' ? `Falta ${brl0(m.saldo)}${m.estimado ? ' (estimado)' : ''}` : `${brl0(m.saldo)} de ${brl0(m.alvo)}`;
-    h += `<button class="row tap" data-go="metas"><span class="dot" style="background:${cor}"></span><div class="grow"><p class="t">${esc(m.nome)}</p><p class="d">${sub}</p>
-      <div class="bar thin"><i style="width:${m.progresso * 100}%;background:${cor}"></i></div></div><div class="val"><p class="round" style="font-weight:600">${pct(m.progresso)}</p></div></button>`;
-  }
-  h += '</div>';
-  if (D.alertas.length) {
-    h += '<h2>Atenção</h2><div class="list">' + D.alertas.map((a) => {
+  const r = D.resumo, g = D.gastos, fracMes = g.dia / g.diasMes, est = g.baldes.filter((b) => b.status === 'estourou').length;
+  const s = g.projecao > g.meta ? 'ex' : g.total > g.meta * fracMes * 1.1 ? 'at' : 'ok';
+  let h = header('Início', syncTxt());
+  h += `<button class="card toca" data-ver="atual"><p class="lbl">Gastos de ${esc(mesSo(g.mes))}</p>
+    <p class="big round">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>${bar(g.total / g.meta, { fill: `c-${s}`, mark: fracMes })}
+    <p class="cap" style="margin-top:8px">${est ? `${est} ${est > 1 ? 'categorias passaram' : 'categoria passou'} da meta` : 'Nenhuma categoria passou da meta'}</p></button>`;
+  const fechada = r.faturaAPagar;
+  h += `<div class="grid2"><div class="tile"><p class="k">Na conta</p><p class="v round">${brl0(r.saldoContas)}</p></div>
+    <button class="tile toca" data-go="cartao"><p class="k">Fatura de ${esc(mesSo(D.cartao.aberta.mes))}</p><p class="v round">${brl0(r.faturaAberta)}</p>${fechada ? `<p class="s">Fechada: ${brl0(fechada.total - fechada.pago)} vence ${dia(fechada.vence)}</p>` : ''}</button></div>`;
+  h += cartaoPrevisao();
+  h += `<div class="list">${D.metas.map((m) => `<button class="row tap" data-go="metas"><div class="grow"><p class="t">${esc(m.nome)}</p>${bar(m.progresso, { thin: true, color: corMeta(m) })}</div>
+    <div class="val round" style="font-weight:600">${pct(m.progresso)}</div></button>`).join('')}</div>`;
+  // Categoria estourada já está no cartão de gastos; aqui ficam só os outros avisos.
+  const avisos = D.alertas.filter((a) => a.tipo !== 'balde');
+  if (avisos.length) {
+    h += '<h2>Atenção</h2><div class="list">' + avisos.map((a) => {
       const c = a.nivel === 'vermelho' ? 'var(--red)' : a.nivel === 'laranja' ? 'var(--orange)' : 'var(--gray)';
       return `<div class="alert"><span class="dot" style="background:${c};margin-top:5px"></span><span>${esc(a.texto)}</span></div>`;
     }).join('') + '</div>';
   }
-  h += `<p class="note">Saldos e gastos vêm do Open Finance (Belvo). A FHE é informada à mão porque a Poupex não está no Open Finance. ${esc(D.fixosFora || '')}</p>`;
   return h;
 }
 
-// Só aparece quando o holerite do próximo salário já foi lançado no repo de dados.
-function cartaoPrevisao(p, cx) {
-  if (!p) return '';
-  if (cx) {  // dinheiro na data em que sai da conta, igual à visão Futuros
-    const m = cx.meses[0], prox = somaMes(m.mes), l = (k, v) => `<span>${esc(k)}</span><span>${v}</span>`;
-    return `<section class="card"><p class="lbl">Previsão do saldo no fim de ${esc(mesLongo(m.mes))}</p>
-      <p class="big round${m.fim < 0 ? ' t-ex' : ''}">${m.fim < 0 ? '−' : ''}${brl0(Math.abs(m.fim))}</p>
-      <p class="cap">Não é sobra: a fatura de ${esc(mesNome(prox))}, prevista em <b>${brl0(m.proximaFatura)}</b>, ainda vai sair dele e do salário seguinte.</p>
-      <div class="kv">${l('Na conta hoje', brl0(cx.saldo))}${cx.faturasAnteriores ? l('Faturas ainda não pagas', `−${brl0(cx.faturasAnteriores)}`) : ''}${cx.restoConta ? l(`Pix e contas até o fim de ${mesNome(cx.mesAtual)}`, `−${brl0(cx.restoConta)}`) : ''}
-      ${l(`Salário em ${dia(p.credito)}`, `+${brl0(m.salario)}`)}${l(`Fatura de ${mesNome(m.mes)}`, `−${brl0(m.fatura)}`)}${l(`Pix e contas de ${mesNome(m.mes)}`, `−${brl0(m.conta)}`)}</div></section>`;
-  }
-  const falta = p.resultado < 0, menos = (v) => (v > 0 ? `−${brl0(v)}` : brl0(Math.abs(v)));
-  const linha = (k, v) => `<span>${k}</span><span>${v}</span>`;
-  return `<section class="card"><p class="lbl">Previsão de ${esc(mesLongo(p.mes))}</p>
-    <p class="big round">${brl0(p.disponivel)}<small>para gastar</small></p>
-    <p class="cap">${falta ? `Faltam <b class="t-ex">${brl0(-p.resultado)}</b>` : `Sobram <b class="t-ok">${brl0(p.resultado)}</b>`} para o custo de vida previsto de ${brl0(p.orcamento)}</p>
-    <div class="kv">${linha('Na conta', brl0(p.saldoContas))}${linha(`Fatura de ${esc(mesNome(p.mes))}`, menos(p.fatura))}
-    ${p.comprasDepois ? linha('Compras na fatura seguinte', menos(p.comprasDepois)) : ''}
-    ${p.restoMes ? linha(`Até o fim de ${esc(mesNome(p.mesAtual))}, no ritmo atual`, menos(p.restoMes)) : ''}
-    ${linha(`Salário em ${dia(p.credito)}`, `+${brl0(p.salario)}`)}</div></section>`;
+// Só aparece quando o holerite do próximo salário já foi lançado no repo de dados. Mesma conta da visão Futuros.
+function cartaoPrevisao() {
+  const m = D.previsao && D.futuros?.caixa?.meses[0];
+  if (!m) return '';
+  const falta = m.resultado < 0;
+  return `<button class="card toca" data-ver="fut"><p class="lbl">Previsão de ${esc(mesSo(m.mes))}</p>
+    <div class="kv"><span>Entra</span><span>${brl0(m.salario)}</span><span>Sai</span><span>${brl0(m.fatura + m.conta)}</span>
+    <span>${falta ? 'Falta' : 'Sobra'}</span><span class="${falta ? 't-ex' : 't-ok'}">${brl0(Math.abs(m.resultado))}</span></div>
+    <p class="cap" style="margin-top:10px">${m.fim < 0 ? 'O saldo da conta não cobre.' : `${falta ? 'O saldo cobre, e a' : 'A'} conta fecha o mês com ${brl0(m.fim)}.`} A fatura seguinte é de ${brl0(m.proximaFatura)}.</p></button>`;
 }
 
-function spark(hist, cor) {
-  if (!hist || hist.length < 2) return '';
-  const xs = hist.map((h) => new Date(h[0]).getTime()), ys = hist.map((h) => h[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const W = 300, H = 56, px = (x) => ((x - x0) / (x1 - x0 || 1)) * (W - 8) + 4, py = (y) => H - 6 - ((y - y0) / (y1 - y0 || 1)) * (H - 12);
-  const pts = hist.map((h, i) => `${px(xs[i]).toFixed(1)},${py(ys[i]).toFixed(1)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${cor}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
-}
+const corMeta = (m) => ['var(--blue)', 'var(--orange)', 'var(--green)'][m.ordem - 1] || 'var(--gray)';
 
 function telaMetas() {
   let h = header('Metas', `Prazo: ${mesLongo(D.metas[0]?.prazo)} · ${D.metas[0]?.mesesRestantes} meses`);
   for (const m of D.metas) {
-    const cor = ['var(--blue)', 'var(--orange)', 'var(--green)'][m.ordem - 1] || 'var(--gray)';
+    const cor = corMeta(m), nota = m.nota ? `<p class="cap" style="margin-top:12px;font-size:13px">${esc(m.nota)}</p>` : '';
     h += `<section class="card goal"><div class="goal-head"><span class="badge" style="background:${cor}">${m.ordem}º</span><p class="lbl" style="color:var(--label)">${esc(m.nome)}</p></div>`;
     if (m.tipo === 'divida') {
-      const ok = m.noPrazoSoParcela;
-      h += `<p class="big round">${brl(m.saldo)}<small>${m.estimado ? 'estimado' : 'a quitar'}</small></p>
-        <p class="cap">${esc(m.fonte)} · ${dia(m.data)}/${(m.data || '').slice(2, 4)}</p>${bar(m.progresso, { color: cor })}
-        <p class="cap" style="margin-top:6px">${pct(m.progresso)} pago desde ${brl0(m.inicial)}</p>
-        <div class="kv"><span>Parcela em folha</span><span>${brl(m.parcela)}</span>
+      h += `<p class="big round">${brl0(m.saldo)}<small>${m.estimado ? 'estimado' : 'a quitar'}</small></p>${bar(m.progresso, { color: cor })}
+        <p class="cap" style="margin-top:8px">${m.noPrazoSoParcela ? 'Só a parcela já quita no prazo.' : `Faltam <b style="color:${cor}">${brl0(m.extraMensal)}/mês</b> além da parcela para quitar até ${esc(mesNome(m.prazo))}.`}</p>`;
+      h += abre(`meta-${m.id}`, '', { link: 'Detalhes' }, `<div class="kv"><span>Pago desde ${brl0(m.inicial)}</span><span>${pct(m.progresso)}</span>
+        <span>Parcela em folha</span><span>${brl(m.parcela)}</span>
         <span>Para quitar até ${esc(mesNome(m.prazo))}</span><span>${brl(m.prestacaoNecessaria)}/mês</span>
-        <span>Extra além da parcela</span><span style="color:${ok ? 'var(--green)' : cor}">${ok ? 'nenhum' : brl(m.extraMensal) + '/mês'}</span>
-        <span>Só com a parcela, quita em</span><span>${esc(mesNome(m.quitacaoSoParcela))}</span>
-        <span>Juros</span><span>${String(m.taxa_am).replace('.', ',')}% a.m.</span></div>`;
+        <span>Só com a parcela</span><span>${esc(mesNome(m.quitacaoSoParcela))}</span>
+        <span>Juros</span><span>${String(m.taxa_am).replace('.', ',')}% a.m.</span>
+        <span>Saldo de ${dia(m.data)}/${(m.data || '').slice(2, 4)}</span><span>${esc(m.fonte)}</span></div>${nota}`);
     } else {
       const ok = m.faltaNoPrazo <= 0;
-      h += `<p class="big round">${brl(m.saldo)}<small>de ${brl0(m.alvo)}</small></p>
-        <p class="cap">${esc(m.fonte)} · líquido de IR hoje ${brl0(m.liquido)}</p>${bar(m.progresso, { color: cor })}
-        <p class="cap" style="margin-top:6px">${pct(m.progresso)} do alvo</p>
-        <div class="kv"><span>Projeção em ${esc(mesNome(m.prazo))} (só rendendo)</span><span>${brl0(m.projecaoPrazo)}</span>
+      h += `<p class="big round">${brl0(m.saldo)}<small>de ${brl0(m.alvo)}</small></p>${bar(m.progresso, { color: cor })}
+        <p class="cap" style="margin-top:8px">${ok ? 'Só rendendo já chega lá no prazo.' : `Aplicar <b style="color:${cor}">${brl0(m.aporteMensal)}/mês</b> para chegar lá até ${esc(mesNome(m.prazo))}.`}</p>`;
+      h += abre(`meta-${m.id}`, '', { link: 'Detalhes e RDBs' }, `<div class="kv"><span>Líquido de IR hoje</span><span>${brl0(m.liquido)}</span>
+        <span>Em ${esc(mesNome(m.prazo))}, só rendendo</span><span>${brl0(m.projecaoPrazo)}</span>
         <span>Falta no prazo</span><span>${ok ? '—' : brl0(m.faltaNoPrazo)}</span>
-        <span>Aplicar por mês (100% CDI)</span><span style="color:${ok ? 'var(--green)' : cor}">${ok ? 'nada' : brl(m.aporteMensal)}</span>
         <span>CDI usado</span><span>${String(m.cdi).replace('.', ',')}% a.a.</span></div>
         <h2 style="margin:20px 0 6px">RDBs (travados até o vencimento)</h2><div class="list" style="background:var(--fill2);margin:0">
-        ${m.rdbs.map((r) => `<div class="row"><div class="grow"><p class="t">${esc(r.nome)} · ${String(r.pct).replace('.', ',')}% CDI</p><p class="d">vence ${esc(r.vence ? dia(r.vence) + '/' + r.vence.slice(2, 4) : '—')}</p></div><div class="val num">${brl(r.bruto)}</div></div>`).join('')}</div>`;
+        ${m.rdbs.map((r) => `<div class="row"><div class="grow"><p class="t">${esc(r.nome)} · ${String(r.pct).replace('.', ',')}% CDI</p><p class="d">vence ${esc(r.vence ? dia(r.vence) + '/' + r.vence.slice(2, 4) : '—')}</p></div><div class="val num">${brl(r.bruto)}</div></div>`).join('')}</div>${nota}`);
     }
-    h += spark(m.historico, cor);
-    if (m.nota) h += `<p class="cap" style="margin-top:8px;font-size:13px">${esc(m.nota)}</p>`;
     h += '</section>';
   }
-  h += '<p class="note">Cálculo: prestação para zerar o saldo até o prazo com os juros do contrato; para a meta de juntar, os RDBs atuais rendendo até o prazo (IR de 15% no vencimento) e o que falta coberto por aportes mensais a 100% do CDI, líquido de IR.</p>';
-  return h;
+  return h + abre('metas-calculo', 'list', { t: 'Como é calculado' }, '<p class="note">Dívida: prestação para zerar o saldo até o prazo com os juros do contrato. Juntar: os RDBs atuais rendendo até o prazo (IR de 15% no vencimento) e o que falta coberto por aportes mensais a 100% do CDI, líquido de IR.</p>');
 }
 
 const abatido = (b) => (b.itens || []).filter((i) => i.abate).reduce((s, i) => s + i.valor, 0); // recebido que desconta da categoria
@@ -212,25 +187,19 @@ function linhaItem(i, sub = '') {
 }
 
 let gastoMes = 'atual';
-// Um mês por linha: salário − parcelas já contratadas no cartão − custo de vida (contas fixas + média dos gastos que variam).
+// Um mês por linha, pela data em que o dinheiro sai da conta; a conta do mês abre com um toque.
 function gastosFuturos(f) {
-  const sinal = (v) => `${v < 0 ? '−' : '+'}${brl0(Math.abs(v))}`, cor = (v) => (v < 0 ? 't-ex' : 't-ok'), nome = (v) => (v < 0 ? 'Déficit' : 'Superávit');
-  const c = f.caixa, M = c.meses, ult = M[M.length - 1], dp = f.custo.desvio || 0, fora = f.custo.atipicos || [], deficits = M.filter((m) => m.resultado < 0).length;
-  const neg = M.find((m) => m.fim < 0), fim = M.find((m) => m.fim < -f.reserva);
+  const sinal = (v) => `${v < 0 ? '−' : '+'}${brl0(Math.abs(v))}`, cor = (v) => (v < 0 ? 't-ex' : 't-ok');
+  const c = f.caixa, M = c.meses, neg = M.find((m) => m.fim < 0), fim = M.find((m) => m.fim < -f.reserva), antes = c.faturasAnteriores + c.restoConta;
   const linha = (k, v, cl) => `<span>${esc(k)}</span><span${cl ? ` class="${cl}"` : ''}>${v}</span>`;
-  let h = `<section class="card"><p class="lbl">Na conta hoje</p><p class="big round">${brl0(c.saldo)}</p>
-    <p class="cap">${neg ? `Se nada mudar, o saldo fica negativo em ${esc(mesNome(neg.mes))}` : 'O saldo não fica negativo'}${neg === ult ? '' : ` e chega a <b class="${cor(ult.fim)}">${sinal(ult.fim)}</b> em ${esc(mesNome(ult.mes))}`}. ${deficits ? `Em ${deficits} de ${M.length} meses sai mais do que entra.` : 'Em nenhum mês sai mais do que entra.'}</p>
-    ${c.faturasAnteriores || c.restoConta ? `<div class="kv">${c.faturasAnteriores ? linha('Faturas ainda não pagas', `−${brl0(c.faturasAnteriores)}`) : ''}${c.restoConta ? linha(`Pix e contas até o fim de ${mesNome(c.mesAtual)}`, `−${brl0(c.restoConta)}`) : ''}${linha(`Saldo no começo de ${mesNome(M[0].mes)}`, sinal(c.inicio), cor(c.inicio))}</div>` : ''}
-    <p class="cap" style="margin-top:12px">A reserva de ${brl0(f.reserva)} fica à parte${!neg ? '' : fim ? ` e não cobre a falta a partir de ${esc(mesNome(fim.mes))}` : ' e cobre a falta'}.</p></section>`;
-  h += `<h2>Mês a mês</h2>` + M.map((m) => `<section class="card"><div class="fut"><p class="lbl">${esc(mesLongo(m.mes))}</p><p class="${cor(m.resultado)}"><b>${nome(m.resultado)} ${brl0(Math.abs(m.resultado))}</b></p></div>
-    <div class="kv">${linha('Saldo no começo', sinal(m.comeco))}${linha(`Salário${f.meses.some((x) => x.mes === m.mes && x.holerite) ? '' : ' (estimado)'}`, `+${brl0(m.salario)}`)}${linha(`Fatura de ${mesNome(m.mes)}`, `−${brl0(m.fatura)}`)}${linha('Pix, débito e contas', `−${brl0(m.conta)}`)}
-    ${linha('Saldo no fim', sinal(m.fim), cor(m.fim))}${linha(`Próxima fatura (${mesNome(somaMes(m.mes))})`, brl0(m.proximaFatura))}${m.desvio ? linha('Faixa do resultado', `${sinal(m.resultado - m.desvio)} a ${sinal(m.resultado + m.desvio)}`) : ''}</div></section>`).join('')
-    + `<p class="note">O dinheiro conta na data em que sai da conta. Compra no cartão até o dia ${c.fechamento} entra na fatura do mês seguinte; depois disso, na outra. A próxima fatura já está comprometida: o saldo no fim do mês não é sobra.</p>
-    <p class="note">Estimativa: pelo histórico, ${brl0(c.cartaoMes)} do custo de vida vão no cartão e ${brl0(f.custo.total - c.cartaoMes)} em Pix, débito e boleto.</p>`;
-  h += `<h2>Custo de vida · ${brl0(f.custo.total)}/mês${dp ? ` (± ${brl0(dp)})` : ''}</h2><div class="list">${f.custo.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p></div><div class="val num">${brl0(i.valor)}</div></div>`).join('')}</div>
-    <p class="note">Contas fixas pelo valor atual; o resto é a média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}. Energia: média das 6 últimas contas.${dp ? ' A faixa é de um desvio padrão para mais ou para menos.' : ''}</p>
-    ${fora.length ? `<h2>Fora da média, por serem atípicos</h2><div class="list">${fora.map((x) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p><p class="d">${esc(mesLongo(x.mes))}</p></div><div class="val num">${brl0(x.valor)}</div></div>`).join('')}</div>` : ''}
-    ${f.nota ? `<p class="note">${esc(f.nota)}</p>` : ''}`;
+  let h = `<section class="card"><p class="lbl">Se nada mudar, o dinheiro da conta${neg ? ' acaba em' : ''}</p><p class="big round">${neg ? esc(mesSo(neg.mes)) : 'não acaba'}</p>
+    <p class="cap">Hoje há ${brl0(c.saldo)}${antes ? `, e ainda saem ${brl0(antes)} até o fim de ${esc(mesSo(c.mesAtual))}` : ''}. A reserva de ${brl0(f.reserva)} fica à parte${!neg ? '' : fim ? ` e não cobre a falta a partir de ${esc(mesSo(fim.mes))}` : ' e cobre a falta'}.</p></section>`;
+  h += `<h2>Quanto falta ou sobra em cada mês</h2><div class="list">${M.map((m, i) => abre(`fut-${i}`, '', { t: mesSo(m.mes) + (m.mes.slice(0, 4) === M[0].mes.slice(0, 4) ? '' : ` de ${m.mes.slice(0, 4)}`), v: sinal(m.resultado), cor: `b ${cor(m.resultado)}` },
+    `<div class="kv in">${linha('Conta no começo do mês', sinal(m.comeco))}${linha(`Salário${f.meses.some((x) => x.mes === m.mes && x.holerite) ? '' : ' (estimado)'}`, `+${brl0(m.salario)}`)}${linha('Fatura do cartão', `−${brl0(m.fatura)}`)}${linha('Pix, débito e contas', `−${brl0(m.conta)}`)}
+    ${linha('Conta no fim do mês', sinal(m.fim), cor(m.fim))}${linha(`Próxima fatura (${mesNome(somaMes(m.mes))})`, brl0(m.proximaFatura))}</div>`)).join('')}</div>`;
+  h += abre('custo', 'list', { t: 'Custo de vida previsto', v: `${brl0(f.custo.total)}/mês` }, f.custo.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p></div><div class="val num">${brl0(i.valor)}</div></div>`).join(''));
+  h += abre('fut-calculo', 'list', { t: 'Como é calculado' }, `<p class="note">O dinheiro conta na data em que sai da conta. Compra no cartão até o dia ${c.fechamento} entra na fatura do mês seguinte; depois disso, na outra. A próxima fatura já está comprometida: o que fica na conta no fim do mês não é sobra.</p>
+    <p class="note">Custo de vida: contas fixas pelo valor atual, energia pela média das 6 últimas contas e o resto pela média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}, sem os gastos atípicos. Pelo histórico, ${brl0(c.cartaoMes)} vão no cartão e ${brl0(f.custo.total - c.cartaoMes)} em Pix, débito e boleto.</p>${f.nota ? `<p class="note">${esc(f.nota)}</p>` : ''}`);
   return h;
 }
 
@@ -254,9 +223,9 @@ function telaGastos() {
   if (g.parcelamentosNovos?.length) h += `<h2>Parcelamentos novos no mês</h2><div class="list">${g.parcelamentosNovos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${dia(p.data)} · ${p.n}×</p></div><div class="val num">${brl(p.parcela)}</div></div>`).join('')}</div>`;
   if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => linhaItem(p)).join('')}</div><p class="note">Toque para escolher a categoria.</p>`;
   const rec = D.recorrentes;
-  h += `<h2>Gastos fixos · ${brl(rec.total)}/mês</h2><div class="list">${rec.itens.map((x) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p>
+  h += abre('fixos', 'list', { t: 'Gastos fixos', v: `${brl0(rec.total)}/mês` }, rec.itens.map((x) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p>
     <p class="d">${esc(x.tipo)} · ${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.variavel ? ' · varia' : ''}${x.vence ? ` · vence ${dia(x.vence)}` : ''}</p></div>
-    <div class="val"><p class="num">${brl(x.valor)}</p><p class="d" style="color:${x.esteMes ? 'var(--green)' : 'var(--label2)'}">${x.esteMes ? 'cobrado' : 'a cobrar'}</p></div></div>`).join('')}</div>`;
+    <div class="val"><p class="num">${brl(x.valor)}</p><p class="d" style="color:${x.esteMes ? 'var(--green)' : 'var(--label2)'}">${x.esteMes ? 'cobrado' : 'a cobrar'}</p></div></div>`).join(''));
   return h;
 }
 
@@ -272,8 +241,8 @@ function telaCartao() {
   h += `<h2>Já comprometido · ${brl0(a.total + c.totalParceladoFuturo)}</h2><section class="card"><p class="lbl">Parcelas nas próximas faturas</p>
     <p class="big round" style="font-size:30px">${brl(c.totalParceladoFuturo)}</p><p class="cap">depois da fatura aberta</p>
     <div class="cols">${meses.map((m) => `<div><span class="num">${m.total >= 1000 ? (m.total / 1000).toFixed(1).replace('.', ',') + 'k' : Math.round(m.total)}</span><i class="${m.cur ? 'cur' : ''}" style="height:${Math.max(m.total / max * 80, 3)}px"></i><span>${esc(mesNome(m.mes).slice(0, 3))}</span></div>`).join('')}</div></section>`;
-  if (c.planos.length) h += `<h2>Compras parceladas</h2><div class="list">${c.planos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${brl(p.parcela)} × ${p.restantes} restantes · até ${esc(mesNome(p.ate))}</p></div><div class="val num">${brl(p.restante)}</div></div>`).join('')}</div>`;
-  h += `<h2>Lançamentos da fatura aberta (${a.itens.length})</h2><div class="list">${a.itens.map((i) => linhaItem(i, i.balde ? i.balde.replace('Fora: ', '') : '')).join('')}</div>`;
+  if (c.planos.length) h += abre('planos', 'list', { t: `Compras parceladas (${c.planos.length})`, v: brl0(c.totalParceladoFuturo) }, c.planos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${brl(p.parcela)} × ${p.restantes} restantes · até ${esc(mesNome(p.ate))}</p></div><div class="val num">${brl(p.restante)}</div></div>`).join(''));
+  h += abre('lancamentos', 'list', { t: `Lançamentos (${a.itens.length})`, v: brl0(a.total) }, a.itens.map((i) => linhaItem(i, i.balde ? i.balde.replace('Fora: ', '') : '')).join(''));
   return h;
 }
 
@@ -323,6 +292,7 @@ function editarItem(id) {
   telaEditar();
 }
 function telaEditar() {
+  if (editando.sugerir) return telaSugerir();
   const i = acharItem(D, editando.id), d = destino(D, AJ, i), off = editando.salvando ? 'disabled' : '';
   const op = (b) => `<button class="row tap" data-para="${esc(b)}" ${off} aria-pressed="${b === d.balde}"><div class="grow"><p class="t">${b === ENTRADAS ? 'Não abater de nada' : esc(b)}</p></div>${b === d.balde ? '<span class="chk" aria-hidden="true">✓</span>' : ''}</button>`;
   const todas = destinos(D);
@@ -331,6 +301,18 @@ function telaEditar() {
     <div class="list"><label class="row"><div class="grow"><p class="t">Usar sempre neste lugar</p><p class="d">Vale para todos os lançamentos com esta descrição</p></div><input type="checkbox" class="sw" id="todos" ${editando.todos ? 'checked' : ''} ${off}></label></div>
     <h2>${editando.salvando ? 'Salvando…' : i.abate ? 'Abater de' : 'Mover para'}</h2><div class="list">${(i.abate ? [...todas, ENTRADAS] : todas).map(op).join('')}</div>
     ${d.por !== 'auto' ? `<button class="btn sec" data-act="auto" ${off}>Voltar ao automático (${esc(i.auto)})</button>` : ''}`);
+}
+// Depois de mover só um lançamento, oferece a regra para os próximos do mesmo lugar.
+function telaSugerir() {
+  const i = acharItem(D, editando.id), off = editando.salvando ? 'disabled' : '';
+  abrirSheet('Categoria salva', `<section class="card"><p class="lbl">${esc(i.desc)}</p><p class="big round" style="font-size:28px">${esc(editando.sugerir)}</p>
+    <p class="cap">Usar esta categoria em todos os lançamentos deste lugar, inclusive os próximos?</p></section>
+    ${editando.erro ? `<p class="err" role="alert">${esc(editando.erro)}</p>` : ''}
+    <button class="btn" data-act="sempre" ${off}>${editando.salvando ? 'Salvando…' : 'Usar sempre'}</button><button class="btn sec" data-act="so-este" ${off}>Só neste</button>`);
+}
+function fecharEdicao() {
+  editando = null;
+  if (baldeAberto) detalheBalde(baldeAberto); else sheet.close();
 }
 async function mover(balde) {
   if (!editando || editando.salvando) return;
@@ -342,36 +324,41 @@ async function mover(balde) {
   render();
   if (editando !== e || !sheet.open) return;
   if (e.erro) return telaEditar();
-  editando = null;
-  if (baldeAberto) detalheBalde(baldeAberto); else sheet.close();
+  if (balde && !e.todos && !i.abate) { e.sugerir = balde; e.todos = true; return telaEditar(); }
+  fecharEdicao();
 }
 
 function config() {
   abrirSheet('Configurações', `<div class="list"><div class="row"><div class="grow"><p class="t">Dados bancários</p><p class="d">${D ? esc(new Date(D.ultimaSync).toLocaleString('pt-BR')) : '—'}</p></div></div>
     <div class="row"><div class="grow"><p class="t">Gerado pela rotina</p><p class="d">${D ? esc(new Date(D.geradoEm).toLocaleString('pt-BR')) : '—'}</p></div></div></div>
     <p class="note" style="margin:0 4px 14px">A rotina na nuvem atualiza os bancos a cada 4 dias (limite do Open Finance) e reconstrói os dados. Para trocar a categoria de um gasto, toque nele. Metas e prazos: peça ao Claude no projeto Financeiro.</p>
+    <p class="note" style="margin:0 4px 14px">A FHE é informada à mão porque a Poupex não está no Open Finance. ${esc(D?.fixosFora || '')}</p>
     <button class="btn dan" data-act="logout">Remover o token deste iPhone</button>`);
 }
 
 // ---------- eventos ----------
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-tab],[data-act],[data-go],[data-mes],[data-balde],[data-item],[data-para]');
+  const t = e.target.closest('[data-tab],[data-act],[data-go],[data-mes],[data-ver],[data-balde],[data-item],[data-para]');
   if (!t) return;
-  if (t.dataset.tab || t.dataset.go) { tab = t.dataset.tab || t.dataset.go; store.set(K_TAB, tab); render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.tab || t.dataset.go) { aviso = ''; tab = t.dataset.tab || t.dataset.go; store.set(K_TAB, tab); render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.ver) { aviso = ''; gastoMes = t.dataset.ver; tab = 'gastos'; store.set(K_TAB, tab); render(); window.scrollTo(0, 0); return; }
   if (t.dataset.mes) { gastoMes = t.dataset.mes; render(); return; }
   if (t.dataset.item) { if (!sheet.open) baldeAberto = null; return editarItem(t.dataset.item); }
   if (t.dataset.para) return mover(t.dataset.para);
   if (t.dataset.balde) return detalheBalde(t.dataset.balde);
   const a = t.dataset.act;
-  if (a === 'reload') carregar();
+  if (a === 'reload') { aviso = 'Dados relidos. Este botão não consulta os bancos: quem faz isso é a rotina, a cada 4 dias.'; carregar(); }
   else if (a === 'config') config();
   else if (a === 'auto') mover(null);
+  else if (a === 'sempre') mover(editando?.sugerir);
+  else if (a === 'so-este') fecharEdicao();
   else if (a === 'close') sheet.close();
   else if (a === 'logout') { store.del(K_TOKEN); store.del(K_CACHE); store.del(K_AJ); D = null; AJ = { tx: {}, regras: {} }; sheet.close(); render(); }
 });
 sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
 sheet.addEventListener('change', (e) => { if (e.target.id === 'todos' && editando) editando.todos = e.target.checked; });
 sheet.addEventListener('close', () => { baldeAberto = null; editando = null; });
+document.addEventListener('toggle', (e) => { const id = e.target.dataset?.abre; if (id) abertos[e.target.open ? 'add' : 'delete'](id); }, true);
 document.addEventListener('submit', (e) => {
   if (e.target.id !== 'f-token') return;
   e.preventDefault();
@@ -384,4 +371,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ---------- início ----------
 try { const c = store.get(K_CACHE); if (c) D = JSON.parse(c); const j = store.get(K_AJ); if (j) AJ = JSON.parse(j); if (D) aplicar(D, AJ); } catch {}
 render(); carregar();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Versão nova do app: assim que o service worker troca, recarrega sozinho (se houver uma folha aberta, espera fechar).
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, tinha = !!sw.controller;
+  let trocou = false;
+  const recarregar = () => { if (trocou && !sheet.open && store.get(K_TOKEN)) { trocou = false; location.reload(); } };
+  sw.addEventListener('controllerchange', () => { trocou = tinha; recarregar(); });
+  sheet.addEventListener('close', recarregar);
+  sw.register('sw.js').then((r) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); })).catch(() => {});
+}
