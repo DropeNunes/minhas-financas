@@ -1,7 +1,7 @@
 // Minhas Finanças — lê o dados.json do repositório privado (via API do GitHub, com o token guardado neste
 // aparelho) e mostra metas, gastos, cartão e fixos. Nenhum dado fica neste repositório público.
 // A única coisa que o app grava é o ajustes.json (categorias escolhidas pelo Pedro).
-import { aplicar, escolher, destino, destinos, acharItem, ENTRADAS } from './ajustes.js';
+import { aplicar, escolher, destino, destinos, acharItem, mesesDe, ENTRADAS } from './ajustes.js';
 const REPO = 'DropeNunes/minhas-financas-dados';
 const API = `https://api.github.com/repos/${REPO}/contents/dados.json`;
 const API_AJ = `https://api.github.com/repos/${REPO}/contents/ajustes.json`;
@@ -186,7 +186,8 @@ function linhaItem(i, sub = '') {
   return edita ? `<button class="row tap" data-item="${esc(i.id)}">${corpo}<span class="chev">›</span></button>` : `<div class="row">${corpo}</div>`;
 }
 
-let gastoMes = 'atual';
+let gastoMes = 'atual'; // 'atual', 'fut' ou um mês fechado (AAAA-MM)
+const gastosDe = () => mesesDe(D).find((g) => g.mes === gastoMes) || D.gastos;
 // Um mês por linha, pela data em que o dinheiro sai da conta; a conta do mês abre com um toque.
 function gastosFuturos(f) {
   const sinal = (v) => `${v < 0 ? '−' : '+'}${brl0(Math.abs(v))}`, cor = (v) => (v < 0 ? 't-ex' : 't-ok');
@@ -208,9 +209,10 @@ function gastosFuturos(f) {
 
 function telaGastos() {
   const temFut = D.futuros && D.futuros.caixa, fut = gastoMes === 'fut' && temFut;
-  const g = gastoMes === 'ant' ? D.gastosAnterior : D.gastos;
+  const g = gastosDe();
   let h = header('Gastos', syncTxt());
-  h += `<div class="seg" role="group"><button data-mes="atual" aria-pressed="${!fut && gastoMes !== 'ant'}">${esc(mesNome(D.gastos.mes))}</button><button data-mes="ant" aria-pressed="${gastoMes === 'ant'}">${esc(mesNome(D.gastosAnterior.mes))}</button>${temFut ? `<button data-mes="fut" aria-pressed="${!!fut}">Futuros</button>` : ''}</div>`;
+  const aba = (id, nome, on) => `<button data-mes="${id}" aria-pressed="${on}">${esc(nome)}</button>`;
+  h += `<div class="seg" role="group">${mesesDe(D).map((x) => aba(x === D.gastos ? 'atual' : x.mes, mesNome(x.mes), !fut && x === g)).join('')}${temFut ? aba('fut', 'Futuros', !!fut) : ''}</div>`;
   if (fut) return h + gastosFuturos(D.futuros);
   const s = g.total > g.meta ? 'ex' : g.total > g.meta * .8 ? 'at' : 'ok';
   h += `<section class="card"><p class="lbl">Total variável</p><p class="big round">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>${bar(g.total / g.meta, { fill: `c-${s}` })}
@@ -225,10 +227,15 @@ function telaGastos() {
   if (g.entradas?.length) h += `<h2>Dinheiro recebido</h2><div class="list">${g.entradas.map((i) => linhaItem(i)).join('')}</div><p class="note">Não entra na conta dos gastos. Toque para abater de uma categoria.</p>`;
   if (g.parcelamentosNovos?.length) h += `<h2>Parcelamentos novos no mês</h2><div class="list">${g.parcelamentosNovos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${dia(p.data)} · ${p.n}×</p></div><div class="val num">${brl(p.parcela)}</div></div>`).join('')}</div>`;
   if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => linhaItem(p)).join('')}</div><p class="note">Toque para escolher a categoria.</p>`;
-  const rec = D.recorrentes;
-  h += abre('fixos', 'list', { t: 'Gastos fixos', v: `${brl0(rec.total)}/mês` }, rec.itens.map((x) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p>
-    <p class="d">${esc(x.tipo)} · ${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.variavel ? ' · varia' : ''}${x.vence ? ` · vence ${dia(x.vence)}` : ''}</p></div>
-    <div class="val"><p class="num">${brl(x.valor)}</p><p class="d" style="color:${x.esteMes ? 'var(--green)' : 'var(--label2)'}">${x.esteMes ? 'cobrado' : 'a cobrar'}</p></div></div>`).join(''));
+  if (g !== D.gastos) return h; // os fixos mostram a situação do mês atual
+  // Conta que já chegou mas vence no mês que vem não é gasto deste mês: fica separada e fora do total.
+  const rec = D.recorrentes.itens, vemDepois = (x) => x.vence && x.vence.slice(0, 7) > g.mes, doMes = rec.filter((x) => x.esteMes || !vemDepois(x)), doProximo = rec.filter(vemDepois);
+  const fixo = (x, status, cor, quando) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p><p class="d">${esc(x.tipo)} · ${quando}</p></div>
+    <div class="val"><p class="num">${brl(x.valor)}</p><p class="d" style="color:${cor}">${status}</p></div></div>`;
+  const soma = (L) => brl0(L.reduce((s, x) => s + x.valor, 0));
+  h += abre('fixos', 'list', { t: `Gastos fixos de ${mesSo(g.mes)}`, v: soma(doMes) }, doMes.map((x) => fixo(x, x.esteMes ? 'cobrado' : 'a cobrar', x.esteMes ? 'var(--green)' : 'var(--label2)',
+    `${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.vence && !x.esteMes ? ` · vence ${dia(x.vence)}` : ''}`)).join(''));
+  if (doProximo.length) h += abre('fixos-depois', 'list', { t: `Contas já recebidas de ${mesSo(doProximo[0].vence)}`, v: soma(doProximo) }, doProximo.map((x) => fixo(x, 'a pagar', 'var(--label2)', `vence ${dia(x.vence)}`)).join(''));
   return h;
 }
 
@@ -277,7 +284,7 @@ function abrirSheet(titulo, corpo) {
 
 let baldeAberto = null, editando = null;
 function detalheBalde(nome) {
-  const g = gastoMes === 'ant' ? D.gastosAnterior : D.gastos, b = g.baldes.find((x) => x.balde === nome);
+  const g = gastosDe(), b = g.baldes.find((x) => x.balde === nome);
   if (!b) return sheet.close();
   baldeAberto = nome;
   const itens = b.itens || [], a = abatido(b);
