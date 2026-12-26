@@ -147,8 +147,20 @@ function cartaoPrevisao() {
 
 const corMeta = (m) => ['var(--blue)', 'var(--orange)', 'var(--green)'][m.ordem - 1] || 'var(--gray)';
 
+// Quanto as metas pedem juntas, comparado com o que sobra do salário antes das parcelas do cartão.
+function somaMetas() {
+  const s = D.metasSoma;
+  if (!s) return '';
+  const f = D.futuros, sal = f?.meses.find((m) => !m.holerite)?.salario, sobra = sal && sal - f.custo.total, r = s.rdb;
+  return `<section class="card"><p class="lbl">As ${s.itens.length} metas juntas pedem</p><p class="big round">${brl0(s.total)}<small>por mês</small></p>
+    <p class="cap">Além das parcelas em folha.${sobra ? (sobra < 0 ? ` O salário não cobre nem o custo de vida: faltam ${brl0(-sobra)} por mês.` : ` Depois do custo de vida, sobram ${brl0(sobra)} do salário, antes das parcelas do cartão.`) : ''}</p>
+    ${abre('metas-soma', '', { link: 'Detalhes' }, `<div class="kv">${s.itens.map((i) => `<span>${esc(i.nome)}</span><span>${brl0(i.valor)}</span>`).join('')}<hr><span>Soma</span><span>${brl0(s.total)}</span></div>
+    ${r ? `<p class="cap" style="margin-top:12px;font-size:13px">O RDB que vence em ${dia(r.vence)}/${r.vence.slice(2, 4)} (cerca de ${brl0(r.valor)}) está contado só nos R$ 100 mil. Se ele for para a FHE, a FHE ${r.extraDivida ? `passa a pedir ${brl0(r.extraDivida)}` : 'fecha no prazo só com a parcela'}, os R$ 100 mil passam a pedir ${brl0(r.aporte)}, e a soma fica em ${brl0(r.totalSeUsar)} por mês.</p>` : ''}`)}</section>`;
+}
+
 function telaMetas() {
   let h = header('Metas', `Prazo: ${mesLongo(D.metas[0]?.prazo)} · ${D.metas[0]?.mesesRestantes} meses`);
+  h += somaMetas();
   for (const m of D.metas) {
     const cor = corMeta(m), nota = m.nota ? `<p class="cap" style="margin-top:12px;font-size:13px">${esc(m.nota)}</p>` : '';
     h += `<section class="card goal"><div class="goal-head"><span class="badge" style="background:${cor}">${m.ordem}º</span><p class="lbl" style="color:var(--label)">${esc(m.nome)}</p></div>`;
