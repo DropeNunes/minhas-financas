@@ -21,7 +21,7 @@ const brl = (v, dec = 2) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency'
 const brl0 = (v) => brl(v, 0);
 const pct = (v) => `${Math.round((v ?? 0) * 100)}%`;
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-const somaMes = (ym) => (ym.endsWith('-12') ? `${+ym.slice(0, 4) + 1}-01` : `${ym.slice(0, 5)}${String(+ym.slice(5, 7) + 1).padStart(2, '0')}`);
+const somaMes = (ym, n = 1) => { const t = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
 const mesNome = (ym) => ym ? `${MES[+ym.slice(5, 7) - 1]}/${ym.slice(2, 4)}` : '—';
 const mesLongo = (ym) => ym ? new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) : '';
 const dia = (d) => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '';
@@ -194,11 +194,14 @@ function gastosFuturos(f) {
   const linha = (k, v, cl) => `<span>${esc(k)}</span><span${cl ? ` class="${cl}"` : ''}>${v}</span>`;
   let h = `<section class="card"><p class="lbl">Se nada mudar, o dinheiro da conta${neg ? ' acaba em' : ''}</p><p class="big round">${neg ? esc(mesSo(neg.mes)) : 'não acaba'}</p>
     <p class="cap">Hoje há ${brl0(c.saldo)}${antes ? `, e ainda saem ${brl0(antes)} até o fim de ${esc(mesSo(c.mesAtual))}` : ''}. A reserva de ${brl0(f.reserva)} fica à parte${!neg ? '' : fim ? ` e não cobre a falta a partir de ${esc(mesSo(fim.mes))}` : ' e cobre a falta'}.</p></section>`;
-  h += `<h2>Quanto falta ou sobra em cada mês</h2><div class="list">${M.map((m, i) => abre(`fut-${i}`, '', { t: mesSo(m.mes) + (m.mes.slice(0, 4) === M[0].mes.slice(0, 4) ? '' : ` de ${m.mes.slice(0, 4)}`), v: sinal(m.resultado), cor: `b ${cor(m.resultado)}` },
-    `<div class="kv in">${linha('Conta no começo do mês', sinal(m.comeco))}${linha(`Salário${f.meses.some((x) => x.mes === m.mes && x.holerite) ? '' : ' (estimado)'}`, `+${brl0(m.salario)}`)}${linha('Fatura do cartão', `−${brl0(m.fatura)}`)}${linha('Pix, débito e contas', `−${brl0(m.conta)}`)}
-    ${linha('Conta no fim do mês', sinal(m.fim), cor(m.fim))}${linha(`Próxima fatura (${mesNome(somaMes(m.mes))})`, brl0(m.proximaFatura))}</div>`)).join('')}</div>`;
+  // Saldo anterior + salário − gastos = o que sobra, que é o saldo inicial do mês seguinte. `partes` detalha o que sai fora do cartão.
+  const gastos = (m) => [['Fatura do cartão', m.fatura], ...(m.partes ? [['Gastos fixos', m.partes.fixos], ['Conta de energia', m.partes.energia], ['Pix e débito', m.partes.pix]] : [['Pix, débito e contas', m.conta]])];
+  h += `<h2>Quanto sobra na conta em cada mês</h2><div class="list">${M.map((m, i) => abre(`fut-${i}`, '', { t: mesSo(m.mes) + (m.mes.slice(0, 4) === M[0].mes.slice(0, 4) ? '' : ` de ${m.mes.slice(0, 4)}`), v: sinal(m.fim), cor: `b ${cor(m.fim)}` },
+    `<div class="kv in">${linha(m.mes === c.mesAtual ? 'Saldo hoje' : `Saldo no fim de ${mesSo(somaMes(m.mes, -1))}`, sinal(m.comeco))}${linha(`Salário${f.meses.some((x) => x.mes === m.mes && x.holerite) ? '' : ' (estimado)'}`, sinal(m.salario))}
+    ${gastos(m).filter(([, v]) => v).map(([k, v]) => linha(k, sinal(-v))).join('')}<hr>${linha(m.fim < 0 ? 'Falta na conta' : 'Sobra na conta', sinal(m.fim), cor(m.fim))}</div>`)).join('')}</div>
+    <p class="note" style="margin-bottom:12px">Cada gasto entra uma vez só. Academia e assinaturas pagas no cartão já estão na fatura.</p>`;
   h += abre('custo', 'list', { t: 'Custo de vida previsto', v: `${brl0(f.custo.total)}/mês` }, f.custo.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p></div><div class="val num">${brl0(i.valor)}</div></div>`).join(''));
-  h += abre('fut-calculo', 'list', { t: 'Como é calculado' }, `<p class="note">O dinheiro conta na data em que sai da conta. Compra no cartão até o dia ${c.fechamento} entra na fatura do mês seguinte; depois disso, na outra. A próxima fatura já está comprometida: o que fica na conta no fim do mês não é sobra.</p>
+  h += abre('fut-calculo', 'list', { t: 'Como é calculado' }, `<p class="note">O dinheiro conta na data em que sai da conta. Compra no cartão até o dia ${c.fechamento} entra na fatura do mês seguinte; depois disso, na outra. O que sobra num mês é o saldo inicial do seguinte, e a fatura seguinte sai dali e do próximo salário.</p>
     <p class="note">Custo de vida: contas fixas pelo valor atual, energia pela média das 6 últimas contas e o resto pela média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}, sem os gastos atípicos. Pelo histórico, ${brl0(c.cartaoMes)} vão no cartão e ${brl0(f.custo.total - c.cartaoMes)} em Pix, débito e boleto.</p>${f.nota ? `<p class="note">${esc(f.nota)}</p>` : ''}`);
   return h;
 }
