@@ -206,16 +206,21 @@ let gastoMes = 'atual';
 // Um mês por linha: salário − parcelas já contratadas no cartão − custo de vida (contas fixas + média dos gastos que variam).
 function gastosFuturos(f) {
   const sinal = (v) => `${v < 0 ? '−' : '+'}${brl0(Math.abs(v))}`, cor = (v) => (v < 0 ? 't-ex' : 't-ok'), nome = (v) => (v < 0 ? 'Déficit' : 'Superávit');
-  const M = f.meses, ult = M[M.length - 1], dp = f.custo.desvio || 0, fora = f.custo.atipicos || [], pior = M.filter((m) => m.resultado < 0).length, fim = M.find((m) => m.acumulado < -f.reserva);
-  let h = `<section class="card"><p class="lbl">${nome(ult.acumulado)} acumulado até ${esc(mesNome(ult.mes))}</p>
-    <p class="big round ${cor(ult.acumulado)}">${brl0(Math.abs(ult.acumulado))}</p>
-    <p class="cap">${pior ? `${pior} de ${M.length} meses fecham em déficit` : 'Todos os meses fecham em superávit'}${fim ? `. A reserva de ${brl0(f.reserva)} não cobre a partir de ${esc(mesNome(fim.mes))}` : ''}.</p></section>`;
-  h += `<h2>Mês a mês</h2>` + M.map((m) => `<section class="card"><div class="fut"><p class="lbl">${esc(mesLongo(m.mes))}</p><p class="${cor(m.resultado)}"><b>${nome(m.resultado)} ${brl0(Math.abs(m.resultado))}</b></p></div>
-    <div class="kv"><span>Salário${m.holerite ? '' : ' (estimado)'}</span><span>+${brl0(m.salario)}</span><span>Parcelas no cartão</span><span>−${brl0(m.parcelas)}</span>
-    <span>Custo de vida</span><span>−${brl0(m.custo)}</span>
-    ${dp ? `<span>Faixa provável</span><span>${sinal(m.resultado - dp)} a ${sinal(m.resultado + dp)}</span>` : ''}<span>Acumulado</span><span class="${cor(m.acumulado)}">${sinal(m.acumulado)}</span></div></section>`).join('');
+  const M = f.meses, ult = M[M.length - 1], dp = f.custo.desvio || 0, fora = f.custo.atipicos || [], deficits = M.filter((m) => m.resultado < 0).length;
+  const neg = M.find((m) => m.acumulado < 0), fim = M.find((m) => m.acumulado < -f.reserva), temSaldo = f.saldo != null;
+  const saida = { faturasAnteriores: () => 'Faturas ainda não pagas', comprasFeitas: (m) => `Compras já feitas, na fatura de ${mesNome(m)}`, comprasDepois: () => 'Compras já feitas, em faturas seguintes', restoMes: (m) => `Até o fim de ${mesNome(m)}, no ritmo atual` };
+  const linha = (k, v, c) => `<span>${esc(k)}</span><span${c ? ` class="${c}"` : ''}>${v}</span>`;
+  let h = `<section class="card"><p class="lbl">${temSaldo ? 'Na conta hoje' : `Sobra para ${esc(mesNome(M[0].mes))}`}</p>
+    <p class="big round">${brl0(temSaldo ? f.saldo : f.inicial)}</p>
+    <p class="cap">${neg ? `Somando os salários, o saldo fica negativo em ${esc(mesNome(neg.mes))}` : 'Somando os salários, o saldo não fica negativo'}${neg === ult ? '' : ` e chega a <b class="${cor(ult.acumulado)}">${sinal(ult.acumulado)}</b> em ${esc(mesNome(ult.mes))}`}. ${deficits ? `${deficits} de ${M.length} meses gastam mais do que o salário.` : 'Nenhum mês gasta mais do que o salário.'}</p>
+    ${temSaldo ? `<div class="kv">${f.saidas.map((x) => linha(saida[x.tipo](x.mes), sinal(-x.valor))).join('')}${linha(`Sobra para ${mesNome(M[0].mes)}`, sinal(f.inicial), cor(f.inicial))}</div>` : ''}
+    <p class="cap" style="margin-top:12px">A reserva de ${brl0(f.reserva)} fica à parte${!neg ? '' : fim ? ` e não cobre a falta a partir de ${esc(mesNome(fim.mes))}` : ' e cobre a falta'}.</p></section>`;
+  h += `<h2>Mês a mês</h2>` + M.map((m, i) => `<section class="card"><div class="fut"><p class="lbl">${esc(mesLongo(m.mes))}</p><p class="${cor(m.resultado)}"><b>${nome(m.resultado)} ${brl0(Math.abs(m.resultado))}</b></p></div>
+    <div class="kv">${linha('Saldo no começo', sinal(i ? M[i - 1].acumulado : f.inicial))}${linha(`Salário${m.holerite ? '' : ' (estimado)'}`, `+${brl0(m.salario)}`)}${linha('Parcelas no cartão', `−${brl0(m.parcelas)}`)}${linha('Custo de vida', `−${brl0(m.custo)}`)}
+    ${linha('Saldo no fim', sinal(m.acumulado), cor(m.acumulado))}${dp ? linha('Faixa do resultado', `${sinal(m.resultado - dp)} a ${sinal(m.resultado + dp)}`) : ''}</div></section>`).join('')
+    + `<p class="note">Déficit ou superávit é só do mês: salário menos parcelas e custo de vida. O saldo leva o que sobrou ou faltou para o mês seguinte. Cada compra no cartão conta no mês em que é feita, então o saldo no banco pode ficar maior que o daqui até a fatura vencer.</p>`;
   h += `<h2>Custo de vida · ${brl0(f.custo.total)}/mês${dp ? ` (± ${brl0(dp)})` : ''}</h2><div class="list">${f.custo.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p></div><div class="val num">${brl0(i.valor)}</div></div>`).join('')}</div>
-    <p class="note">Contas fixas pelo valor atual; o resto é a média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}. Energia: média das 6 últimas contas.${dp ? ' A faixa é de um desvio padrão para mais ou para menos.' : ''} O acumulado começa com ${sinal(f.inicial)}, o que sobra da conta depois da fatura e do fim do mês atual.</p>
+    <p class="note">Contas fixas pelo valor atual; o resto é a média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}. Energia: média das 6 últimas contas.${dp ? ' A faixa é de um desvio padrão para mais ou para menos.' : ''}</p>
     ${fora.length ? `<h2>Fora da média, por serem atípicos</h2><div class="list">${fora.map((x) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p><p class="d">${esc(mesLongo(x.mes))}</p></div><div class="val num">${brl0(x.valor)}</div></div>`).join('')}</div>` : ''}
     ${f.nota ? `<p class="note">${esc(f.nota)}</p>` : ''}`;
   return h;
