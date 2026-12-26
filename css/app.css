@@ -78,7 +78,6 @@ h2 { font-size: 13px; font-weight: 400; color: var(--label2); text-transform: up
 .kv span:nth-child(odd) { color: var(--label2); }
 .kv span:nth-child(even) { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
 .pill { display: inline-block; font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: var(--fill); margin-top: 12px; }
-svg.spark { width: 100%; height: 56px; margin-top: 12px; display: block; }
 
 /* alertas */
 .alert { display: flex; gap: 10px; align-items: flex-start; padding: 11px 16px; font-size: 15px; }
@@ -130,3 +129,16 @@ button:disabled { opacity: .5; }
 .sw:checked { background: var(--green); }
 .sw:checked::after { transform: translateX(20px); }
 .fut { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+
+/* cartões que abrem outra tela e blocos que abrem com um toque */
+.toca { display: block; width: 100%; border: 0; text-align: left; }
+.toca:active { background: var(--fill2); }
+summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+.mais[open] > summary .chev { transform: rotate(90deg); }
+.mais > summary + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--sep); }
+.list > .mais + .mais { border-top: .5px solid var(--sep); }
+.mais > .note { margin: 0 16px 14px; }
+.kv.in { margin: 0; padding: 2px 16px 14px; }
+.val.b { font-weight: 600; }
+.link { color: var(--blue); font-size: 15px; padding: 10px 0 2px; }
