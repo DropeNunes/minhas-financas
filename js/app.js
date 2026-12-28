@@ -1,6 +1,7 @@
 // Minhas Finanças — lê o dados.json do repositório privado (via API do GitHub, com o token guardado neste
 // aparelho) e mostra metas, gastos, cartão e fixos. Nenhum dado fica neste repositório público.
 // A única coisa que o app grava é o ajustes.json (categorias escolhidas pelo Pedro).
+import { criarAvisos } from './avisos.js';
 import { criarAnalise } from './analise.js';
 import { aplicar, escolher, destino, destinos, acharItem, mesesDe, ENTRADAS } from './ajustes.js';
 const REPO = 'DropeNunes/minhas-financas-dados';
@@ -104,6 +105,23 @@ async function gravarAjuste(item, balde, todos) {
     throw new Error(`GitHub respondeu ${r.status}. Tente de novo em instantes.`);
   }
 }
+
+// push.json: aparelhos que recebem o resumo semanal.
+const AV = criarAvisos({ store,
+  async lerArquivo(nome) {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${nome}`, { headers: cab({ Accept: 'application/vnd.github+json' }), cache: 'no-store' });
+    if (r.status === 404) return { sha: undefined, obj: {} };
+    if (!r.ok) throw new Error(`GitHub respondeu ${r.status}. Tente de novo em instantes.`);
+    const j = await r.json(); return { sha: j.sha, obj: JSON.parse(deB64(j.content)) };
+  },
+  async gravarArquivo(nome, obj, sha, message, podeRepetir) {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${nome}`, { method: 'PUT', headers: cab({ Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ message, content: paraB64(JSON.stringify(obj, null, 1) + '\n'), sha }) });
+    if (r.ok) return true;
+    if ((r.status === 409 || r.status === 422) && podeRepetir) return false;
+    if (r.status === 403 || r.status === 404) throw new Error('O token deste aparelho só permite leitura. No GitHub, mude Contents para Read and write.');
+    throw new Error(`GitHub respondeu ${r.status}. Tente de novo em instantes.`);
+  } });
 
 async function carregar() {
   const token = store.get(K_TOKEN);
@@ -374,8 +392,23 @@ async function mover(balde) {
   fecharEdicao();
 }
 
+let avisosMsg = '', avisosOcupado = false;
+function blocoAvisos() {
+  const e = AV.estado(), sub = { sem: 'Abra o app pelo ícone da Tela de Início para ativar', negado: 'Bloqueadas. Libere em Ajustes › Notificações › Finanças', ativo: 'Toda terça, às 8h', inativo: 'Toda terça, às 8h' }[e];
+  return `<div class="list"><label class="row"><div class="grow"><p class="t">Resumo semanal</p><p class="d">${avisosOcupado ? 'Salvando…' : sub}</p></div><input type="checkbox" class="sw" id="avisos" ${e === 'ativo' ? 'checked' : ''} ${avisosOcupado || e === 'sem' || e === 'negado' ? 'disabled' : ''}></label></div>${avisosMsg ? `<p class="err" role="alert">${esc(avisosMsg)}</p>` : ''}`;
+}
+async function trocarAvisos(ligar) {
+  avisosOcupado = true; avisosMsg = '';
+  const feito = ligar ? AV.ativar() : AV.desativar(); // começa antes de redesenhar, ainda dentro do toque
+  const redesenha = () => { const el = $('#bloco-avisos'); if (el) el.innerHTML = blocoAvisos(); };
+  redesenha();
+  try { await feito; } catch (x) { avisosMsg = x.name === 'TypeError' ? 'Não salvou: sem conexão.' : x.message; }
+  avisosOcupado = false; redesenha();
+}
+
 function config() {
-  abrirSheet('Configurações', `<div class="list"><div class="row"><div class="grow"><p class="t">Dados bancários</p><p class="d">${D ? esc(new Date(D.ultimaSync).toLocaleString('pt-BR')) : '—'}</p></div></div>
+  avisosMsg = '';
+  abrirSheet('Configurações', `<h2 style="margin-top:6px">Notificações</h2><div id="bloco-avisos">${blocoAvisos()}</div><h2>Dados</h2><div class="list"><div class="row"><div class="grow"><p class="t">Dados bancários</p><p class="d">${D ? esc(new Date(D.ultimaSync).toLocaleString('pt-BR')) : '—'}</p></div></div>
     <div class="row"><div class="grow"><p class="t">Gerado pela rotina</p><p class="d">${D ? esc(new Date(D.geradoEm).toLocaleString('pt-BR')) : '—'}</p></div></div></div>
     <p class="note" style="margin:0 4px 14px">A rotina na nuvem atualiza os bancos toda terça e nos dias 1 e 28 (limite do Open Finance: 8 vezes por mês) e reconstrói os dados. Para trocar a categoria de um gasto, toque nele. Metas e prazos: peça ao Claude no projeto Financeiro.</p>
     <p class="note" style="margin:0 4px 14px">A FHE é informada à mão porque a Poupex não está no Open Finance. ${txt(D?.fixosFora || '')}</p>
@@ -402,10 +435,13 @@ document.addEventListener('click', (e) => {
   else if (a === 'sempre') mover(editando?.sugerir);
   else if (a === 'so-este') fecharEdicao();
   else if (a === 'close') sheet.close();
-  else if (a === 'logout') { store.del(K_TOKEN); store.del(K_CACHE); store.del(K_AJ); D = null; AJ = { tx: {}, regras: {} }; sheet.close(); render(); }
+  else if (a === 'logout') {
+    const sair = () => { store.del(K_TOKEN); store.del(K_CACHE); store.del(K_AJ); D = null; AJ = { tx: {}, regras: {} }; sheet.close(); render(); };
+    if (AV.estado() === 'ativo') AV.desativar().catch(() => {}).finally(sair); else sair(); // desativa enquanto ainda há token
+  }
 });
 sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
-sheet.addEventListener('change', (e) => { if (e.target.id === 'todos' && editando) editando.todos = e.target.checked; });
+sheet.addEventListener('change', (e) => { if (e.target.id === 'todos' && editando) editando.todos = e.target.checked; if (e.target.id === 'avisos') trocarAvisos(e.target.checked); });
 sheet.addEventListener('close', () => { baldeAberto = null; editando = null; });
 document.addEventListener('toggle', (e) => { const id = e.target.dataset?.abre; if (id) abertos[e.target.open ? 'add' : 'delete'](id); }, true);
 document.addEventListener('submit', (e) => {
@@ -419,12 +455,17 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- início ----------
 try { const c = store.get(K_CACHE); if (c) D = JSON.parse(c); const j = store.get(K_AJ); if (j) AJ = JSON.parse(j); if (D) aplicar(D, AJ); } catch {}
+const pedida = new URLSearchParams(location.search).get('tab'); // aberto por uma notificação
+const irPara = (t) => { if (!TABS.some((x) => x[0] === t)) return; if (sheet.open) sheet.close(); gastoMes = 'atual'; tab = t; store.set(K_TAB, t); render(); window.scrollTo(0, 0); };
+if (pedida) { history.replaceState(null, '', './'); if (TABS.some((x) => x[0] === pedida)) tab = pedida; }
 render(); carregar();
+AV.conferir().catch(() => {});
 // Versão nova do app: assim que o service worker troca, recarrega sozinho (se houver uma folha aberta, espera fechar).
 if ('serviceWorker' in navigator) {
   const sw = navigator.serviceWorker, tinha = !!sw.controller;
   let trocou = false;
   const recarregar = () => { if (trocou && !sheet.open && store.get(K_TOKEN)) { trocou = false; location.reload(); } };
+  sw.addEventListener('message', (e) => { if (e.data?.tab) irPara(e.data.tab); });
   sw.addEventListener('controllerchange', () => { trocou = tinha; recarregar(); });
   sheet.addEventListener('close', recarregar);
   sw.register('sw.js').then((r) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); })).catch(() => {});
