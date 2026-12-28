@@ -410,7 +410,7 @@ function config() {
   avisosMsg = '';
   abrirSheet('Configurações', `<h2 style="margin-top:6px">Notificações</h2><div id="bloco-avisos">${blocoAvisos()}</div><h2>Dados</h2><div class="list"><div class="row"><div class="grow"><p class="t">Dados bancários</p><p class="d">${D ? esc(new Date(D.ultimaSync).toLocaleString('pt-BR')) : '—'}</p></div></div>
     <div class="row"><div class="grow"><p class="t">Gerado pela rotina</p><p class="d">${D ? esc(new Date(D.geradoEm).toLocaleString('pt-BR')) : '—'}</p></div></div></div>
-    <p class="note" style="margin:0 4px 14px">A rotina na nuvem atualiza os bancos a cada 4 dias (limite do Open Finance) e reconstrói os dados. Para trocar a categoria de um gasto, toque nele. Metas e prazos: peça ao Claude no projeto Financeiro.</p>
+    <p class="note" style="margin:0 4px 14px">A rotina na nuvem atualiza os bancos toda terça e nos dias 1 e 28 (limite do Open Finance: 8 vezes por mês) e reconstrói os dados. Para trocar a categoria de um gasto, toque nele. Metas e prazos: peça ao Claude no projeto Financeiro.</p>
     <p class="note" style="margin:0 4px 14px">A FHE é informada à mão porque a Poupex não está no Open Finance. ${txt(D?.fixosFora || '')}</p>
     <button class="btn dan" data-act="logout">Remover o token deste iPhone</button>`);
 }
@@ -428,7 +428,7 @@ document.addEventListener('click', (e) => {
   if (t.dataset.para) return mover(t.dataset.para);
   if (t.dataset.balde) { if (tab === 'inicio') gastoMes = 'atual'; return detalheBalde(t.dataset.balde); }
   const a = t.dataset.act;
-  if (a === 'reload') { aviso = 'Dados relidos. Este botão não consulta os bancos: quem faz isso é a rotina, a cada 4 dias.'; carregar(); }
+  if (a === 'reload') { aviso = 'Dados relidos. Este botão não consulta os bancos: quem faz isso é a rotina, toda terça e nos dias 1 e 28.'; carregar(); }
   else if (a === 'olho') { oculto = !oculto; store.set(K_OCULTO, oculto ? '1' : '0'); render(); }
   else if (a === 'config') config();
   else if (a === 'auto') mover(null);
