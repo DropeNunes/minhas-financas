@@ -1,9 +1,8 @@
-// Aba Análise: patrimônio no tempo, receitas x despesas e calendário de contas. Só lê os dados; não grava nada.
-export function criarAnalise({ esc, txt, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, svg, abre, k }) {
+// Aba Patrimônio e as telas abertas pelo Início: receitas x despesas e calendário de contas. Só lê os dados; não grava nada.
+export function criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, abre, k }) {
   const linha = (a, b, cl = '') => `<span>${a}</span><span class="${cl}">${b}</span>`;
   const sinal = (v) => `${v < 0 ? '−' : '+'}${brl0(Math.abs(v))}`;
   const cor = (v) => (v < 0 ? 't-ex' : 't-ok');
-  const dataC = (d) => `${dia(d)}/${d.slice(2, 4)}`;
 
   // ---------- patrimônio ----------
   const T = (d) => Date.parse(d + 'T12:00:00Z');
@@ -15,53 +14,71 @@ export function criarAnalise({ esc, txt, brl, brl0, mesNome, mesSo, mesLongo, so
     const [a, b] = [h[i - 1], h[i]];
     return a[1] + (b[1] - a[1]) * (T(d) - T(a[0])) / (T(b[0]) - T(a[0]));
   }
+  const soma = (L) => L.reduce((s, m) => s + m.saldo, 0);
+  function partes(D) {
+    const inv = D.metas.filter((m) => m.tipo !== 'divida'), div = D.metas.filter((m) => m.tipo === 'divida'), r = D.resumo, carro = D.carro?.valor || 0, cartao = D.cartao.usado || 0;
+    const tem = r.saldoContas + r.reservaEmergencia + soma(inv) + carro, deve = soma(div) + cartao;
+    return { inv, div, r, carro, cartao, tem, deve, total: tem - deve };
+  }
+  const total = (D) => partes(D).total;
+  function series(D) { // só investimentos e consignados têm histórico
+    const { inv, div } = partes(D), hi = D.metas.map((m) => m.historico || []);
+    if (!hi.length || !hi.every((x) => x.length)) return null;
+    const ini = hi.map((x) => x[0][0]).sort().pop(), datas = [...new Set(hi.flat().map((x) => x[0]))].filter((d) => d >= ini).sort();
+    const S = (L) => datas.map((d) => L.reduce((s, m) => s + em(m.historico, d), 0));
+    return datas.length > 1 ? { datas, A: S(inv), B: S(div) } : null;
+  }
+  // O que tem e o que deve, em duas colunas empilhadas.
+  function mini(D) {
+    const { tem, deve } = partes(D), max = Math.max(tem, deve, 1);
+    return `<span class="mini" role="img" aria-label="O que você tem e o que deve"><span><i class="c-ok" style="height:${tem / max * 52}px"></i>tem</span><span><i class="c-ex" style="height:${deve / max * 52}px"></i>deve</span></span>`;
+  }
   function patrimonio(D) {
-    const inv = D.metas.filter((m) => m.tipo !== 'divida'), div = D.metas.filter((m) => m.tipo === 'divida'), r = D.resumo;
-    const soma = (L) => L.reduce((s, m) => s + m.saldo, 0), cartao = D.cartao.usado || 0;
-    const tem = r.saldoContas + r.reservaEmergencia + soma(inv), deve = soma(div) + cartao, total = tem - deve;
-    let h = `<section class="card"><p class="lbl">Patrimônio líquido hoje</p><p class="big">${total < 0 ? '−' : ''}${brl0(Math.abs(total))}</p>
+    const { inv, div, r, carro, cartao, tem, deve, total } = partes(D);
+    let h = `<section class="card"><p class="lbl">Patrimônio líquido</p><p class="big ${total < 0 ? 't-ex' : ''}">${total < 0 ? '−' : ''}${brl0(Math.abs(total))}</p>
       <div class="bar duo"><i style="width:${tem / (tem + deve || 1) * 100}%"></i></div>
       <div class="ct pe"><p class="k">Tem <b class="num t-ok">${brl0(tem)}</b></p><p class="k">Deve <b class="num t-ex">${brl0(deve)}</b></p></div></section>`;
-    const hi = D.metas.map((m) => m.historico || []);
-    if (hi.every((x) => x.length)) {
-      const ini = hi.map((x) => x[0][0]).sort().pop(), datas = [...new Set(hi.flat().map((x) => x[0]))].filter((d) => d >= ini).sort();
-      const S = (L) => datas.map((d) => L.reduce((s, m) => s + em(m.historico, d), 0)), A = S(inv), B = S(div), N = A.map((v, i) => v - B[i]);
-      if (datas.length > 1) {
-        const W = 340, H = 190, L = 40, t0 = T(datas[0]), t1 = T(datas[datas.length - 1]), todos = [...A, ...B, ...N], passo = 50000;
-        const max = Math.ceil(Math.max(...todos, 0) / passo) * passo, min = Math.floor(Math.min(...todos, 0) / passo) * passo;
-        const X = (d) => L + (T(d) - t0) / (t1 - t0) * (W - L - 8), Y = (v) => 8 + (max - v) / (max - min || 1) * (H - 32);
-        const P = (V) => V.map((v, i) => `${i ? 'L' : 'M'}${X(datas[i]).toFixed(1)},${Y(v).toFixed(1)}`).join('');
-        const eixo = []; for (let v = min; v <= max; v += passo) eixo.push(v);
-        const difs = datas.map((d, i) => i ? [T(d) - T(datas[i - 1]), datas[i - 1], d] : [0]).sort((a, b) => b[0] - a[0])[0], var0 = N[N.length - 1] - N[0];
-        h += `<section class="card"><div class="ct"><h3>Evolução</h3><div class="ct-r"><p class="k">desde ${esc(mesNome(datas[0]))}</p><p class="num b ${cor(var0)}">${sinal(var0)}</p></div></div>
-          <p class="leg"><span><i class="ok"></i>investido</span><span><i class="ex"></i>consignados</span><span><i></i>diferença</span></p>
-          <svg class="graf" viewBox="0 0 ${W} ${H}" role="img" aria-label="Investimentos, consignados e a diferença entre eles, de ${esc(mesNome(datas[0]))} a ${esc(mesNome(datas[datas.length - 1]))}">
-          ${eixo.map((v) => `<line x1="${L}" x2="${W - 8}" y1="${Y(v)}" y2="${Y(v)}" class="g${v === 0 ? ' z' : ''}"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${k(v)}</text>`).join('')}
-          <text x="${L}" y="${H - 4}">${esc(mesNome(datas[0]))}</text><text x="${W - 8}" y="${H - 4}" text-anchor="end">${esc(mesNome(datas[datas.length - 1]))}</text>
-          <path d="${P(A)}" class="ok"/><path d="${P(B)}" class="ex"/><path d="${P(N)}" class="at"/>${datas.map((d, i) => `<circle cx="${X(d)}" cy="${Y(N[i])}" r="2.4" class="pt"/>`).join('')}</svg>
-          <p class="cap" style="font-size:13px;margin-top:8px">Só investimentos e consignados, que têm histórico.${difs[0] > 60 * 864e5 ? ` Entre ${esc(mesNome(difs[1]))} e ${esc(mesNome(difs[2]))} não há medições: a linha é só uma ligação.` : ''}</p></section>`;
-      }
+    const s = series(D);
+    if (s) {
+      const { datas, A, B } = s, W = 340, H = 170, L = 40, t0 = T(datas[0]), t1 = T(datas[datas.length - 1]), passo = 50000, max = Math.ceil(Math.max(...A, ...B) / passo) * passo;
+      const X = (d) => L + (T(d) - t0) / (t1 - t0) * (W - L - 8), Y = (v) => 8 + (max - v) / max * (H - 32);
+      const P = (V) => V.map((v, i) => `${i ? 'L' : 'M'}${X(datas[i]).toFixed(1)},${Y(v).toFixed(1)}`).join(''), pts = (V, c) => V.map((v, i) => `<circle cx="${X(datas[i])}" cy="${Y(v)}" r="2.4" class="${c}"/>`).join('');
+      const eixo = []; for (let v = 0; v <= max; v += passo) eixo.push(v);
+      const n = A.length - 1, ganho = A[n] - B[n] - (A[0] - B[0]);
+      h += `<section class="card"><div class="ct"><h3>Evolução</h3><div class="ct-r"><p class="k">desde ${esc(mesNome(datas[0]))}</p><p class="num b ${cor(ganho)}">${sinal(ganho)}</p></div></div>
+        <p class="leg"><span><i class="ok"></i>investido</span><span><i class="ex"></i>consignados</span></p>
+        <svg class="graf" viewBox="0 0 ${W} ${H}" role="img" aria-label="Investimentos e consignados, de ${esc(mesNome(datas[0]))} a ${esc(mesNome(datas[n]))}">
+        ${eixo.map((v) => `<line x1="${L}" x2="${W - 8}" y1="${Y(v)}" y2="${Y(v)}" class="g"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${k(v)}</text>`).join('')}
+        <text x="${L}" y="${H - 4}">${esc(mesNome(datas[0]))}</text><text x="${W - 8}" y="${H - 4}" text-anchor="end">${esc(mesNome(datas[n]))}</text>
+        <path d="${P(A)}" class="ok"/><path d="${P(B)}" class="ex"/>${pts(A, 'p-ok')}${pts(B, 'p-ex')}</svg></section>`;
     }
     const F = D.patrimonio || [];
-    if (F.length > 1) h += `<h2>Total no fim de cada mês</h2><div class="list">${[...F].reverse().map((f) => { const v = f.contas + f.reserva + f.investido - f.dividas - f.cartao; return `<div class="row"><div class="grow"><p class="t">${esc(mesLongo(f.mes))}</p></div><div class="val num b ${cor(v)}">${sinal(v)}</div></div>`; }).join('')}</div>`;
-    h += `<h2>Composição</h2><div class="list"><div class="kv in" style="padding-top:14px">${linha('Contas', brl0(r.saldoContas))}${linha('Reserva de emergência', brl0(r.reservaEmergencia))}${inv.map((m) => linha('Investimentos', brl0(m.saldo))).join('')}
+    if (F.length > 1) h += `<h2>Total no fim de cada mês</h2><div class="list">${[...F].reverse().map((f) => { const v = f.contas + f.reserva + f.investido + (f.carro || 0) - f.dividas - f.cartao; return `<div class="row"><div class="grow"><p class="t">${esc(mesLongo(f.mes))}</p></div><div class="val num b ${cor(v)}">${sinal(v)}</div></div>`; }).join('')}</div>`;
+    h += `<h2>Composição</h2><div class="list"><div class="kv in" style="padding-top:14px">${linha('Contas', brl0(r.saldoContas))}${linha('Reserva de emergência', brl0(r.reservaEmergencia))}${inv.map((m) => linha('Investimentos', brl0(m.saldo))).join('')}${carro ? linha(esc(D.carro.nome), brl0(carro)) : ''}
       ${div.map((m) => linha(`${esc(m.nome.replace(/^Quitar [ao] /, 'Consignado '))}${m.estimado ? ' (estimado)' : ''}`, `−${brl0(m.saldo)}`)).join('')}${linha('Cartão, com parcelas a vencer', `−${brl0(cartao)}`)}<hr>${linha('Patrimônio líquido', sinal(total), cor(total))}</div></div>
-      <p class="note">Investimentos pelo valor bruto, sem descontar o IR. O carro e valores a receber não entram.</p>`;
+      <p class="note">Investimentos pelo valor bruto, sem descontar o IR.${carro ? ` Carro pela tabela FIPE de ${esc(mesNome(D.carro.ref))}.` : ''} Valores a receber não entram.</p>`;
     return h;
   }
 
   // ---------- receitas x despesas ----------
+  function dadosFluxo(D) {
+    const reais = (D.fluxo || []).map((m) => ({ ...m, entra: m.salario + m.extra + m.outras, sai: m.fatura + m.conta })), ult = reais[reais.length - 1];
+    const prev = ult ? (D.futuros?.caixa?.meses || []).filter((m) => m.mes > ult.mes).slice(0, 4).map((m) => ({ mes: m.mes, entra: m.salario, sai: m.fatura + m.conta, salario: m.salario, fatura: m.fatura, conta: m.conta, prev: true })) : [];
+    return { reais, ult, prev };
+  }
+  function barras(D) {
+    const { reais, prev } = dadosFluxo(D), M = [...reais.slice(-8), ...prev], max = Math.max(...M.flatMap((m) => [m.entra, m.sai]), 1);
+    return `<span class="leg"><span><i class="ok"></i>receitas</span><span><i class="ex"></i>despesas</span>${prev.length ? '<span><i class="claro"></i>previsto</span>' : ''}</span>
+      <span class="pares">${M.map((m) => `<span class="pr${m.prev ? ' prev' : ''}"><span class="pb"><i class="c-ok" style="height:${Math.max(m.entra / max * 110, 2)}px"></i><i class="c-ex" style="height:${Math.max(m.sai / max * 110, 2)}px"></i></span><span>${esc(mesNome(m.mes).slice(0, 3))}</span><span class="num ${cor(m.entra - m.sai)}">${m.entra < m.sai ? '−' : '+'}${k(Math.abs(m.entra - m.sai))}</span></span>`).join('')}</span>`;
+  }
   function fluxo(D) {
-    const reais = (D.fluxo || []).map((m) => ({ ...m, entra: m.salario + m.extra + m.outras, sai: m.fatura + m.conta }));
+    const { reais, ult, prev } = dadosFluxo(D);
     if (!reais.length) return '<p class="empty">Ainda sem dados. Eles chegam na próxima atualização da rotina.</p>';
-    const ult = reais[reais.length - 1], aberto = ult.mes === D.gastos.mes;
-    const prev = (D.futuros?.caixa?.meses || []).filter((m) => m.mes > ult.mes).slice(0, 4).map((m) => ({ mes: m.mes, entra: m.salario, sai: m.fatura + m.conta, salario: m.salario, fatura: m.fatura, conta: m.conta, prev: true }));
-    const M = [...reais.slice(-8), ...prev], max = Math.max(...M.flatMap((m) => [m.entra, m.sai]), 1), res = ult.entra - ult.sai;
+    const aberto = ult.mes === D.gastos.mes, res = ult.entra - ult.sai;
     let h = `<section class="card"><p class="lbl">${esc(mesLongo(ult.mes))}${aberto ? ', até agora' : ''}</p><p class="big ${cor(res)}">${brl0(Math.abs(res))}<small>${res < 0 ? 'faltaram' : 'sobraram'}</small></p>
       <div class="stats dois"><div class="stat"><p class="k">Receitas</p><p class="v num t-ok">${brl0(ult.entra)}</p></div><div class="stat"><p class="k">Despesas</p><p class="v num t-ex">${brl0(ult.sai)}</p></div></div>
       ${ult.divida ? `<p class="cap" style="margin-top:12px">Além disso, ${brl0(ult.divida)} foram para amortizar o consignado.</p>` : ''}</section>`;
-    h += `<section class="card"><h3 class="h3">Mês a mês</h3><p class="leg"><span><i class="ok"></i>receitas</span><span><i class="ex"></i>despesas</span>${prev.length ? '<span><i class="claro"></i>previsto</span>' : ''}</p>
-      <div class="pares">${M.map((m) => `<div class="${m.prev ? 'prev' : ''}"><div><i class="c-ok" style="height:${Math.max(m.entra / max * 110, 2)}px"></i><i class="c-ex" style="height:${Math.max(m.sai / max * 110, 2)}px"></i></div><span>${esc(mesNome(m.mes).slice(0, 3))}</span><span class="num ${cor(m.entra - m.sai)}">${m.entra < m.sai ? '−' : '+'}${k(Math.abs(m.entra - m.sai))}</span></div>`).join('')}</div></section>`;
+    h += `<section class="card"><h3 class="h3">Mês a mês</h3>${barras(D)}</section>`;
     const det = (m) => abre(`fluxo-${m.mes}`, '', { t: mesLongo(m.mes) + (aberto && m === ult ? ' (aberto)' : ''), v: sinal(m.entra - m.sai), cor: `b ${cor(m.entra - m.sai)}` },
       `<div class="kv in">${linha(m.prev ? 'Salário previsto' : 'Salário e adicionais', `+${brl0(m.salario)}`)}${m.extra ? linha('Renda extra', `+${brl0(m.extra)}`) : ''}${m.outras ? linha('Outros recebimentos', `+${brl0(m.outras)}`) : ''}
       ${linha(m.prev ? 'Fatura prevista' : 'Fatura paga', `−${brl0(m.fatura)}`)}${linha('Pix, débito e boleto', `−${brl0(m.conta)}`)}<hr>${linha(m.entra < m.sai ? 'Faltou' : 'Sobrou', sinal(m.entra - m.sai), cor(m.entra - m.sai))}
@@ -80,7 +97,8 @@ export function criarAnalise({ esc, txt, brl, brl0, mesNome, mesSo, mesLongo, so
     const E = [], atual = D.gastos.mes, c = D.cartao, cx = D.futuros?.caixa?.meses.find((m) => m.mes === ym);
     for (const x of D.recorrentes.itens) {
       const tipo = x.cartao ? 'cartao' : 'sai', vem = x.vence?.slice(0, 7) === ym;
-      if (ym === atual && x.esteMes) E.push({ data: x.ultimo.data, nome: x.nome, valor: x.ultimo.valor, tipo, feito: true });
+      if (vem && x.paga) E.push({ data: x.vence, nome: x.nome, valor: x.valor, tipo, feito: true });
+      else if (ym === atual && x.esteMes) E.push({ data: x.ultimo.data, nome: x.nome, valor: x.ultimo.valor, tipo, feito: true });
       else if (vem) E.push({ data: x.vence, nome: x.nome, valor: x.valor, tipo });
       else if (ym === atual && x.vence && x.vence > no(atual, 31)) continue; // a conta deste ciclo já tem vencimento no mês que vem
       else E.push({ data: no(ym, x.dia), nome: x.nome, valor: x.valor, tipo, aprox: true });
@@ -113,7 +131,7 @@ export function criarAnalise({ esc, txt, brl, brl0, mesNome, mesSo, mesLongo, so
   }
   function proximas(D) {
     const hoje = hojeISO(), m = D.gastos.mes, L = [m, somaMes(m)].flatMap((x) => eventos(D, x)).filter((e) => !e.feito && e.data >= hoje && (e.tipo === 'sai' || e.tipo === 'entra')).slice(0, 4);
-    return L.length ? `<section class="card flush"><div class="ct"><h3>Próximas datas</h3><button class="lk" data-an="cal">Calendário</button></div>${L.map(linhaEv).join('')}</section>` : '';
+    return L.length ? `<button class="card toca vai flush" data-go="agenda"><span class="vt"><span>Próximas datas</span><span class="chev" aria-hidden="true">›</span></span>${L.map(linhaEv).join('')}</button>` : '';
   }
-  return { patrimonio, fluxo, calendario, proximas };
+  return { patrimonio, total, mini, fluxo, barras, calendario, proximas };
 }

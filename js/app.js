@@ -69,8 +69,11 @@ const CAT = { Mercado: ['mercado', '#10a37a'], Moradia: ['home', '#7c5ce8'], Tra
   Yasmin: ['pessoa', '#b04fd6'], 'Compras e outros': ['sacola', '#ea7a2f'], Assinaturas: ['repetir', '#0e9bb8'], Viagem: ['aviao', '#5b67e8'] };
 const catIco = (nome) => { const [i, c] = CAT[nome] || ['etiqueta', '#7b8698']; return `<span class="ico" style="background:${c}">${svg(i)}</span>`; };
 
-const TABS = [['inicio', 'Início', 'home'], ['metas', 'Metas', 'goal'], ['gastos', 'Gastos', 'chart'], ['analise', 'Análise', 'analise'], ['cartao', 'Cartão', 'card']];
-let D = null, AJ = { tx: {}, regras: {} }, tab = store.get(K_TAB) || 'inicio', erro = '', aviso = '', carregando = false;
+const TABS = [['inicio', 'Início', 'home'], ['metas', 'Metas', 'goal'], ['gastos', 'Gastos', 'chart'], ['patrimonio', 'Patrimônio', 'analise'], ['cartao', 'Cartão', 'card']];
+const SUB = ['fluxo', 'agenda']; // telas abertas a partir do Início, fora do menu
+let D = null, AJ = { tx: {}, regras: {} }, tab = store.get(K_TAB), erro = '', aviso = '', carregando = false;
+
+if (![...TABS.map((t) => t[0]), ...SUB].includes(tab)) tab = 'inicio';
 
 // ---------- dados ----------
 const cab = (extra) => ({ Authorization: `Bearer ${store.get(K_TOKEN)}`, 'X-GitHub-Api-Version': '2022-11-28', ...extra });
@@ -119,8 +122,8 @@ async function carregar() {
 }
 
 // ---------- telas ----------
-function header(titulo, eyebrow) {
-  return `<header class="lt"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(titulo)}</h1></div>
+function header(titulo, eyebrow, volta) {
+  return `<header class="lt">${volta ? '<button class="tb volta" data-go="inicio" aria-label="Voltar ao Início">‹</button>' : ''}<div class="grow"><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(titulo)}</h1></div>
     <div class="acts"><button class="tb" data-act="olho" aria-label="${oculto ? 'Mostrar valores' : 'Ocultar valores'}">${svg(oculto ? 'olhoOff' : 'olho')}</button><button class="tb${carregando ? ' spin' : ''}" data-act="reload" aria-label="Atualizar">${svg('refresh')}</button>
     <button class="tb" data-act="config" aria-label="Configurações">${svg('gear')}</button></div></header>
     ${erro ? `<p class="err">${esc(erro)}</p>` : aviso ? `<p class="note" style="margin:-6px 4px 14px" role="status">${esc(aviso)}</p>` : ''}`;
@@ -135,16 +138,14 @@ const abre = (id, cls, topo, corpo) => `<details class="mais ${cls}" data-abre="
 
 // Valor curto, para eixos de gráfico.
 const k = (v) => oculto ? '••' : Math.abs(v) >= 1000 ? `${(Math.round(v / 100) / 10).toLocaleString('pt-BR').replace('-', '−')}k` : String(Math.round(v));
-const AN = criarAnalise({ esc, txt, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, svg, abre, k });
-let anView = 'pat', calMes = null, calDia = null;
-function telaAnalise() {
-  const aba = (id, n) => `<button data-an="${id}" aria-pressed="${id === anView}">${n}</button>`;
+const AN = criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, abre, k });
+let calMes = null, calDia = null;
+function telaAgenda() {
   if (!calMes || calMes < D.gastos.mes) calMes = D.gastos.mes;
-  return header('Análise', syncTxt()) + `<div class="seg" role="group">${aba('pat', 'Patrimônio')}${aba('flu', 'Entra e sai')}${aba('cal', 'Calendário')}</div>`
-    + (anView === 'pat' ? AN.patrimonio(D) : anView === 'flu' ? AN.fluxo(D) : AN.calendario(D, calMes, calDia));
+  return header('Calendário', syncTxt(), true) + AN.calendario(D, calMes, calDia);
 }
 
-// Gasto somado dia a dia; comparações com o mês anterior usam sempre o mesmo dia do mês.
+// Compara a categoria com o mês anterior, sempre até o mesmo dia do mês.
 const ate = (itens, d) => -(itens || []).filter((i) => +i.data.slice(8, 10) <= d).reduce((s, i) => s + i.valor, 0);
 function variacao(b) {
   const g = D.gastos, ant = D.gastosAnterior?.baldes.find((x) => x.balde === b.balde), a = ant ? ate(ant.itens, g.diaRef) : 0;
@@ -152,79 +153,48 @@ function variacao(b) {
   const v = Math.round((b.real / a - 1) * 100);
   return v ? `<span class="var ${v > 0 ? 'up' : 'down'}" aria-label="${Math.abs(v)}% ${v > 0 ? 'a mais' : 'a menos'} que no mesmo período do mês anterior">${v > 0 ? '↑' : '↓'}${Math.min(Math.abs(v), 999)}%</span>` : '';
 }
-const linhaCat = (b) => `<button class="row tap cat" data-balde="${esc(b.balde)}">${catIco(b.balde)}<div class="grow"><div class="cat-l"><p class="t">${esc(b.balde)}</p><p class="cat-v num">${brl0(b.real)}</p>${variacao(b)}</div>
-  <div class="cat-l">${b.meta == null ? '<span class="grow"></span>' : bar(b.meta ? b.real / b.meta : (b.real ? 1 : 0), { thin: true, fill: `c-${st(b.status)}` })}<p class="d ${b.status === 'estourou' ? 't-ex' : ''}">${b.meta == null ? 'sem meta' : `de ${brl0(b.meta)}`}</p></div></div></button>`;
+const linhaCat = (b, compara) => `<button class="row tap cat" data-balde="${esc(b.balde)}">${catIco(b.balde)}<div class="grow"><div class="cat-l"><p class="t">${esc(b.balde)}</p><p class="cat-v num">${brl0(b.real)}</p>${compara ? variacao(b) : ''}</div>
+  <div class="cat-l">${b.meta == null ? '<span class="grow"></span>' : bar(b.meta ? b.real / b.meta : (b.real ? 1 : 0), { thin: true, fill: `c-${st(b.status)}` })}<p class="d ${b.status === 'estourou' ? 't-ex' : ''}">${b.meta == null ? 'sem meta' : `de ${brl0(b.meta)}`}</p></div>${abatido(b) ? `<p class="d">${brl0(b.real + abatido(b))} − ${brl0(abatido(b))} recebidos</p>` : ''}</div></button>`;
 
-function ritmo() {
-  const g = D.gastos, a = D.gastosAnterior;
-  if (!a) return '';
-  const it = (x) => x.baldes.flatMap((b) => b.itens || []), serie = (x, n) => { const I = it(x); return Array.from({ length: n }, (_, k) => ate(I, k + 1)); };
-  const diasAnt = new Date(+a.mes.slice(0, 4), +a.mes.slice(5, 7), 0).getDate(), A = serie(g, g.diaRef), B = serie(a, diasAnt);
-  if (!A.length) return '';
-  const max = Math.max(...A, ...B, g.meta || 0, 1) * 1.05, W = 340, H = 160, L = 34, X = (d) => L + (d - 1) / 30 * (W - L - 6), Y = (v) => H - 20 - Math.max(v, 0) / max * (H - 30);
-  const linha = (S) => S.map((v, i) => `${i ? 'L' : 'M'}${X(i + 1).toFixed(1)},${Y(v).toFixed(1)}`).join('');
-  const dif = A[A.length - 1] - (B[g.diaRef - 1] ?? B[B.length - 1]);
-  return `<section class="card"><div class="ct"><h3>Ritmo do mês</h3><div class="ct-r"><p class="k">vs. ${esc(mesSo(a.mes))}, até o dia ${g.diaRef}</p><p class="num b ${dif > 0 ? 't-ex' : 't-ok'}">${dif > 0 ? '+' : '−'}${brl0(Math.abs(dif))}</p></div></div>
-    <p class="leg"><span><i></i>${esc(mesSo(g.mes))}</span><span><i class="p"></i>${esc(mesSo(a.mes))}</span><span><i class="m"></i>meta</span></p>
-    <svg class="graf" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto acumulado por dia em ${esc(mesSo(g.mes))}, comparado com ${esc(mesSo(a.mes))}">
-    ${[0, .5, 1].map((f) => `<line x1="${L}" x2="${W - 6}" y1="${Y(max * f / 1.05)}" y2="${Y(max * f / 1.05)}" class="g"/><text x="${L - 5}" y="${Y(max * f / 1.05) + 3}" text-anchor="end">${k(max * f / 1.05)}</text>`).join('')}
-    ${[1, 10, 20, 30].map((d) => `<text x="${X(d)}" y="${H - 5}" text-anchor="middle">${d}</text>`).join('')}
-    ${g.meta ? `<path d="M${L},${Y(g.meta)}H${W - 6}" class="mt"/>` : ''}<path d="${linha(A)}L${X(A.length)},${Y(0)}L${X(1)},${Y(0)}Z" class="ar"/><path d="${linha(B)}" class="an"/><path d="${linha(A)}" class="at"/></svg>
-    </section>`;
+// ---------- início: só gráficos; cada cartão leva à tela com os detalhes ----------
+const arco = (cx, cy, r, a0, a1) => { const p = (a) => `${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`; return `M${p(a0)}A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}`; };
+function medidor(v, max) { // meia-volta; o risco marca a meta quando o gasto passa dela
+  const p = max ? v / max : 0, tot = Math.max(p, 1), a = (x) => Math.PI * (1 + x / tot), cor = p > 1 ? 'ex' : p > .8 ? 'at' : 'ok';
+  return `<svg class="med" viewBox="0 0 120 68" aria-hidden="true"><path d="${arco(60, 60, 50, a(0), a(tot))}" class="tr"/>${p > .005 ? `<path d="${arco(60, 60, 50, a(0), a(p))}" class="s-${cor}"/>` : ''}
+    ${p > 1 ? `<path d="M${60 + 42 * Math.cos(a(1))},${60 + 42 * Math.sin(a(1))}L${60 + 58 * Math.cos(a(1))},${60 + 58 * Math.sin(a(1))}" class="mk"/>` : ''}<text x="60" y="58" text-anchor="middle">${pct(p)}</text></svg>`;
 }
-
+function rosca(L, centro) {
+  const tot = L.reduce((s, x) => s + x.v, 0); if (!tot) return '';
+  let a = -Math.PI / 2; const gap = L.length > 1 ? .035 : 0;
+  return `<svg class="rosca" viewBox="0 0 140 140" aria-hidden="true">${L.map((x) => { const d = Math.min(x.v / tot, .9999) * 2 * Math.PI, p = arco(70, 70, 56, a + gap / 2, a + Math.max(d - gap / 2, gap / 2 + .01)); a += d; return `<path d="${p}" stroke="${x.c}"/>`; }).join('')}<text x="70" y="75" text-anchor="middle">${centro}</text></svg>`;
+}
+const corCat = (n) => (CAT[n] || [0, '#7b8698'])[1];
 function telaInicio() {
-  const r = D.resumo, g = D.gastos, fechada = r.faturaAPagar, rdb = D.metas.find((m) => m.tipo !== 'divida');
-  const h0 = new Date().getHours(), t = mesLongo(g.mes).replace(' de ', ' ');
+  const r = D.resumo, g = D.gastos, c = D.cartao, t = mesLongo(g.mes).replace(' de ', ' '), h0 = new Date().getHours();
   let h = header(t[0].toUpperCase() + t.slice(1), h0 < 5 || h0 >= 18 ? 'Boa noite' : h0 < 12 ? 'Bom dia' : 'Boa tarde');
-  const stat = (k, v, cor, s, at) => `<${at ? `button ${at}` : 'div'} class="stat"><p class="k">${k}</p><p class="v num ${cor}">${v}</p>${s ? `<p class="s">${s}</p>` : ''}</${at ? 'button' : 'div'}>`;
-  h += `<section class="card hero"><p class="lbl">Saldo em conta</p><p class="big">${brl(r.saldoContas)}</p>
-    <div class="chips">${(D.contas || []).map((c) => `<span class="chip">${svg('banco')}${esc(c.banco)} <b class="num">${brl(c.saldo)}</b></span>`).join('')}</div>
-    <div class="stats">${stat('Gasto no mês', brl0(g.total), g.total > g.meta ? 't-ex' : '', `meta ${brl0(g.meta)}`, 'data-ver="atual"')}
-    ${stat('Projeção do mês', brl0(g.projecao), g.projecao > g.meta ? 't-ex' : 't-ok', g.projecao > g.meta ? `${brl0(g.projecao - g.meta)} acima` : 'dentro da meta')}
-    ${stat(`Fatura de ${esc(mesSo(D.cartao.aberta.mes))}`, brl0(r.faturaAberta), '', fechada ? `fechada: ${brl0(fechada.total - fechada.pago)}, vence ${dia(fechada.vence)}` : 'aberta', 'data-go="cartao"')}
-    ${rdb ? stat('Investido', brl0(rdb.saldo), 't-ok', `${pct(rdb.progresso)} da meta`, 'data-go="metas"') : ''}</div>
-    <p class="sync">${esc(syncTxt())}</p></section>`;
-  // As categorias estouradas viram um aviso só; os outros avisos aparecem inteiros.
-  const est = g.baldes.filter((b) => b.status === 'estourou').length;
-  const avisos = [...(est ? [{ texto: est > 1 ? `${est} categorias passaram da meta` : '1 categoria passou da meta' }] : []), ...D.alertas.filter((a) => a.tipo !== 'balde')];
-  h += avisos.length ? `<section class="faixa av">${svg('alerta')}<div>${avisos.map((a) => `<p>${txt(a.texto)}</p>`).join('')}</div></section>` : `<section class="faixa">${svg('check')}<div><p>Tudo em dia</p></div></section>`;
-  const cats = [...g.baldes].filter((b) => b.real || b.meta).sort((x, y) => y.real - x.real);
-  h += `<div class="cols2"><section class="card flush"><div class="ct"><h3>Gastos por categoria</h3><button class="lk" data-ver="atual">Ver tudo</button></div>${cats.map(linhaCat).join('')}</section>
-    <div>${ritmo()}${cartaoPrevisao()}${AN.proximas(D)}</div></div>`;
-  h += `<section class="card flush"><div class="ct"><h3>Progresso das metas</h3><button class="lk" data-go="metas">Ver metas</button></div>${D.metas.map((m) => { const mes = m.tipo === 'divida' ? m.extraMensal : m.aporteMensal, div = m.tipo === 'divida';
-    return `<button class="row tap cat" data-go="metas"><span class="ico" style="background:${corMeta(m)}">${svg('goal')}</span><div class="grow"><div class="cat-l"><p class="t">${esc(m.nome)}</p><p class="cat-v num">${pct(m.progresso)}</p></div>
-      ${bar(m.progresso, { thin: true, color: corMeta(m) })}<p class="d">${div ? `Faltam ${brl0(m.saldo)}` : `${brl0(m.saldo)} de ${brl0(m.alvo)}`} · ${mes > 0 ? `${brl0(mes)}/mês${div ? ' além da parcela' : ''}` : 'no ritmo certo'}</p></div></button>`; }).join('')}</section>`;
+  const vai = (at, cls, titulo, corpo) => `<button class="card toca vai ${cls}" ${at}><span class="vt"><span>${titulo}</span><span class="chev" aria-hidden="true">›</span></span>${corpo}</button>`;
+  h += vai('data-go="patrimonio"', 'hero', 'Saldo em conta', `<span class="big">${brl(r.saldoContas)}</span><span class="chips">${(D.contas || []).map((x) => `<span class="chip">${svg('banco')}${esc(x.banco)} <b class="num">${brl(x.saldo)}</b></span>`).join('')}</span>`);
+  const avisos = D.alertas.filter((a) => a.tipo !== 'balde');
+  if (avisos.length) h += `<button class="faixa av" data-ver="atual">${svg('alerta')}<span>${avisos.map((a) => txt(a.texto)).join('<br>')}</span></button>`;
+  const p = AN.total(D), cats = g.baldes.filter((b) => b.real > 0).sort((x, y) => y.real - x.real), tot = cats.reduce((s, b) => s + b.real, 0);
+  h += `<div class="duo2">${vai('data-ver="atual"', '', 'Gasto e meta', `${medidor(g.total, g.meta)}<span class="pe2 num"><b>${brl0(g.total)}</b> de ${brl0(g.meta)}</span>`)}
+    ${vai('data-go="patrimonio"', '', 'Patrimônio', `${AN.mini(D)}<span class="pe2 num"><b class="${p < 0 ? 't-ex' : ''}">${p < 0 ? '−' : ''}${brl0(Math.abs(p))}</b></span>`)}</div>`;
+  h += `<div class="cols2">${tot ? vai('data-ver="atual"', '', 'Gastos por categoria', `<span class="cat-g">${rosca(cats.map((b) => ({ v: b.real, c: corCat(b.balde) })), oculto ? '••' : k(tot))}
+    <span class="cat-n">${cats.map((b) => `<span><i style="background:${corCat(b.balde)}"></i><span>${esc(b.balde)}</span><b class="num">${pct(b.real / tot)}</b></span>`).join('')}</span></span>`) : ''}
+    ${D.fluxo?.length ? vai('data-go="fluxo"', '', 'Receitas e despesas', AN.barras(D)) : ''}</div>`;
+  h += `<div class="cols2">${vai('data-go="cartao"', '', 'Próximas faturas', colunas(c))}${AN.proximas(D)}</div>`;
   return h;
 }
 
-// Só aparece quando o holerite do próximo salário já foi lançado no repo de dados. Mesma conta da visão Futuros.
-function cartaoPrevisao() {
-  const m = D.previsao && D.futuros?.caixa?.meses[0];
-  if (!m) return '';
-  const falta = m.resultado < 0;
-  return `<button class="card toca" data-ver="fut"><p class="lbl">Previsão de ${esc(mesSo(m.mes))}</p>
-    <div class="kv"><span>Entra</span><span>${brl0(m.salario)}</span><span>Sai</span><span>${brl0(m.fatura + m.conta)}</span>
-    <span>${falta ? 'Falta' : 'Sobra'}</span><span class="${falta ? 't-ex' : 't-ok'}">${brl0(Math.abs(m.resultado))}</span></div>
-    <p class="cap" style="margin-top:10px">${m.fim < 0 ? 'O saldo da conta não cobre.' : `${falta ? 'O saldo cobre, e a' : 'A'} conta fecha o mês com ${brl0(m.fim)}.`} A fatura seguinte é de ${brl0(m.proximaFatura)}.</p></button>`;
+function colunas(c) {
+  const meses = [{ mes: c.aberta.mes, total: c.aberta.total, cur: true }, ...c.futuras], max = Math.max(...meses.map((m) => m.total), 1);
+  return `<span class="cols">${meses.map((m) => `<span class="cl"><span class="num">${k(m.total)}</span><i class="${m.cur ? 'cur' : ''}" style="height:${Math.max(m.total / max * 80, 3)}px"></i><span>${esc(mesNome(m.mes).slice(0, 3))}</span></span>`).join('')}</span>`;
 }
 
 const corMeta = (m) => ['var(--blue)', 'var(--orange)', 'var(--green)'][m.ordem - 1] || 'var(--gray)';
 
-// Quanto as metas pedem juntas, comparado com o que sobra do salário antes das parcelas do cartão.
-function somaMetas() {
-  const s = D.metasSoma;
-  if (!s) return '';
-  const f = D.futuros, sal = f?.meses.find((m) => !m.holerite)?.salario, sobra = sal && sal - f.custo.total, r = s.rdb;
-  return `<section class="card"><p class="lbl">As ${s.itens.length} metas juntas pedem</p><p class="big round">${brl0(s.total)}<small>por mês</small></p>
-    <p class="cap">Além das parcelas em folha.${sobra ? (sobra < 0 ? ` O salário não cobre nem o custo de vida: faltam ${brl0(-sobra)} por mês.` : ` Depois do custo de vida, sobram ${brl0(sobra)} do salário, antes das parcelas do cartão.`) : ''}</p>
-    ${abre('metas-soma', '', { link: 'Detalhes' }, `<div class="kv">${s.itens.map((i) => `<span>${esc(i.nome)}</span><span>${brl0(i.valor)}</span>`).join('')}<hr><span>Soma</span><span>${brl0(s.total)}</span></div>
-    ${r ? `<p class="cap" style="margin-top:12px;font-size:13px">O RDB que vence em ${dia(r.vence)}/${r.vence.slice(2, 4)} (cerca de ${brl0(r.valor)}) está contado só nos R$ 100 mil. Se ele for para a FHE, a FHE ${r.extraDivida ? `passa a pedir ${brl0(r.extraDivida)}` : 'fecha no prazo só com a parcela'}, os R$ 100 mil passam a pedir ${brl0(r.aporte)}, e a soma fica em ${brl0(r.totalSeUsar)} por mês.</p>` : ''}`)}</section>`;
-}
-
 function telaMetas() {
   let h = header('Metas', `Prazo: ${mesLongo(D.metas[0]?.prazo)} · ${D.metas[0]?.mesesRestantes} meses`);
-  h += somaMetas();
   for (const m of D.metas) {
     const cor = corMeta(m), nota = m.nota ? `<p class="cap" style="margin-top:12px;font-size:13px">${txt(m.nota)}</p>` : '';
     h += `<section class="card goal"><div class="goal-head"><span class="ico" style="background:${cor}">${m.ordem}º</span><p class="lbl" style="color:var(--label)">${esc(m.nome)}</p></div>`;
@@ -262,58 +232,70 @@ function linhaItem(i, sub = '') {
   return edita ? `<button class="row tap" data-item="${esc(i.id)}">${corpo}<span class="chev">›</span></button>` : `<div class="row">${corpo}</div>`;
 }
 
-let gastoMes = 'atual'; // 'atual', 'fut' ou um mês fechado (AAAA-MM)
+let gastoMes = 'atual'; // 'atual', 'prox' (mês que vem), 'fut' ou um mês fechado (AAAA-MM)
 const gastosDe = () => mesesDe(D).find((g) => g.mes === gastoMes) || D.gastos;
 // Um mês por linha, pela data em que o dinheiro sai da conta; a conta do mês abre com um toque.
 function gastosFuturos(f) {
   const sinal = (v) => `${v < 0 ? '−' : '+'}${brl0(Math.abs(v))}`, cor = (v) => (v < 0 ? 't-ex' : 't-ok');
-  const c = f.caixa, M = c.meses, neg = M.find((m) => m.fim < 0), fim = M.find((m) => m.fim < -f.reserva), antes = c.faturasAnteriores + c.restoConta;
+  const c = f.caixa, M = c.meses.filter((m) => m.mes >= somaMes(D.gastos.mes, 2)), neg = M.find((m) => m.fim < 0), fim = M.find((m) => m.fim < -f.reserva);
   const linha = (k, v, cl) => `<span>${esc(k)}</span><span${cl ? ` class="${cl}"` : ''}>${v}</span>`;
-  let h = `<section class="card"><p class="lbl">Se nada mudar, o dinheiro da conta${neg ? ' acaba em' : ''}</p><p class="big round">${neg ? esc(mesSo(neg.mes)) : 'não acaba'}</p>
-    <p class="cap">Hoje há ${brl0(c.saldo)}${antes ? `, e ainda saem ${brl0(antes)} até o fim de ${esc(mesSo(c.mesAtual))}` : ''}. A reserva de ${brl0(f.reserva)} fica à parte${!neg ? '' : fim ? ` e não cobre a falta a partir de ${esc(mesSo(fim.mes))}` : ' e cobre a falta'}.</p></section>`;
+  let h = `<section class="card"><p class="lbl">Se nada mudar, o dinheiro da conta${neg ? ` ${neg === M[0] && neg.comeco < 0 ? 'já falta em' : 'acaba em'}` : ''}</p><p class="big round">${neg ? esc(mesSo(neg.mes)) : 'não acaba'}</p>
+    <p class="cap">${esc(mesSo(M[0].mes))[0].toUpperCase() + esc(mesSo(M[0].mes)).slice(1)} começa com ${sinal(M[0].comeco)} na conta. A reserva de ${brl0(f.reserva)} fica à parte${!neg ? '' : fim ? ` e não cobre a falta a partir de ${esc(mesSo(fim.mes))}` : ' e cobre a falta'}.</p></section>`;
   // Saldo anterior + salário − gastos = o que sobra, que é o saldo inicial do mês seguinte. `partes` detalha o que sai fora do cartão.
-  const gastos = (m) => [['Fatura do cartão', m.fatura], ...(m.partes ? [['Gastos fixos', m.partes.fixos], ['Conta de energia', m.partes.energia], [(f.eventuais || []).filter((e) => e.mes === m.mes).map((e) => e.nome).join(', ') || 'Contas avulsas', m.partes.eventual], ['Pix e débito', m.partes.pix]] : [['Pix, débito e contas', m.conta]])];
+  const gastos = (m) => [['Cartão: parcelas e compras já feitas', m.fatura - m.faturaEstimada], ['Cartão: compras previstas', m.faturaEstimada], ...(m.partes ? [['Gastos fixos', m.partes.fixos], ['Conta de energia', m.partes.energia], [(f.eventuais || []).filter((e) => e.mes === m.mes).map((e) => e.nome).join(', ') || 'Contas avulsas', m.partes.eventual], ['Pix e débito', m.partes.pix]] : [['Pix, débito e contas', m.conta]])];
   h += `<h2>Quanto sobra na conta em cada mês</h2><div class="list">${M.map((m, i) => abre(`fut-${i}`, '', { t: mesSo(m.mes) + (m.mes.slice(0, 4) === M[0].mes.slice(0, 4) ? '' : ` de ${m.mes.slice(0, 4)}`), v: sinal(m.fim), cor: `b ${cor(m.fim)}` },
     `<div class="kv in">${linha(m.mes === c.mesAtual ? 'Saldo hoje' : `Saldo no fim de ${mesSo(somaMes(m.mes, -1))}`, sinal(m.comeco))}${linha(`Salário${f.meses.some((x) => x.mes === m.mes && x.holerite) ? '' : ' (estimado)'}`, sinal(m.salario))}
     ${gastos(m).filter(([, v]) => v).map(([k, v]) => linha(k, sinal(-v))).join('')}<hr>${linha(m.fim < 0 ? 'Falta na conta' : 'Sobra na conta', sinal(m.fim), cor(m.fim))}</div>`)).join('')}</div>
-    <p class="note" style="margin-bottom:12px">Cada gasto entra uma vez só. Academia e assinaturas pagas no cartão já estão na fatura.</p>`;
+    <p class="note" style="margin-bottom:12px">Cada gasto entra uma vez só. As parcelas do cartão estão incluídas, e academia e assinaturas pagas no cartão já estão na fatura.</p>`;
   h += abre('custo', 'list', { t: 'Custo de vida previsto', v: `${brl0(f.custo.total)}/mês` }, f.custo.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p></div><div class="val num">${brl0(i.valor)}</div></div>`).join(''));
   h += abre('fut-calculo', 'list', { t: 'Como é calculado' }, `<p class="note">O dinheiro conta na data em que sai da conta. Compra no cartão até o dia ${c.fechamento} entra na fatura do mês seguinte; depois disso, na outra. O que sobra num mês é o saldo inicial do seguinte, e a fatura seguinte sai dali e do próximo salário.</p>
     <p class="note">Custo de vida: contas fixas pelo valor atual, energia pela média das 6 últimas contas e o resto pela média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}, sem os gastos atípicos${f.foraDaMedia?.length ? ` e sem ${esc(f.foraDaMedia.map(mesNome).join(', '))}, mês de viagem` : ''}. Pelo histórico, ${brl0(c.cartaoMes)} vão no cartão e ${brl0(f.custo.total - c.cartaoMes)} em Pix, débito e boleto.</p>${f.nota ? `<p class="note">${txt(f.nota)}</p>` : ''}`);
   return h;
 }
 
+// Mês que vem: a fatura inteira, com as parcelas, mais as contas de casa e o que ainda deve ser gasto, por categoria.
+function gastosProximo(p) {
+  const cx = D.futuros?.caixa?.meses.find((m) => m.mes === p.mes), G = {};
+  const por = (n, x) => (G[n] ||= []).push(x);
+  for (const i of p.itens) { const a = acharItem(D, i.id), d = a && destino(D, AJ, a).balde; por(d === ENTRADAS ? 'A receber de volta' : d || i.cat, { nome: i.desc, sub: i.parcela ? `parcela ${i.parcela}` : `cartão · ${dia(i.data)}`, valor: -i.valor }); }
+  for (const x of p.contas) por(x.balde, { nome: x.nome, sub: x.paga ? 'já paga' : x.vence ? `vence ${dia(x.vence)}` : 'conta fixa', valor: x.valor });
+  const L = Object.entries(G).map(([n, I]) => ({ n, I: I.sort((a, b) => b.valor - a.valor), v: I.reduce((s, x) => s + x.valor, 0) })).sort((a, b) => b.v - a.v);
+  const certo = L.reduce((s, x) => s + x.v, 0), fixas = p.contas.reduce((s, x) => s + x.valor, 0), prev = cx ? Math.max(cx.faturaEstimada + cx.partes.pix, 0) : 0, total = certo + prev, max = Math.max(...L.map((x) => x.v), prev, 1);
+  const P = [['Parcelas do cartão', p.parcelado, 'var(--blue)'], ['Compras no cartão', p.fatura - p.parcelado, 'var(--teal)'], ['Contas de casa', fixas, 'var(--orange)'], ['Ainda previsto', prev, 'var(--label3)']].filter((x) => x[1] > 0);
+  const cat = (n, v, sub, corpo, cor) => `<details class="mais" data-abre="prox-${esc(n)}"${abertos.has(`prox-${n}`) ? ' open' : ''}><summary class="row tap cat">${cor ? `<span class="ico" style="background:${cor}">${svg('repetir')}</span>` : catIco(n)}<div class="grow"><div class="cat-l"><p class="t">${esc(n)}</p><p class="cat-v num">${brl0(v)}</p></div>${bar(v / max, { thin: true, color: cor || corCat(n) })}<p class="d">${sub}</p></div><span class="chev" aria-hidden="true">›</span></summary>${corpo}</details>`;
+  return `<section class="card"><p class="lbl">Deve sair em ${esc(mesSo(p.mes))}</p><p class="big">${brl0(total)}</p>
+    <div class="pilha">${P.map(([, v, c]) => `<i style="flex:${v};background:${c}"></i>`).join('')}</div>
+    <div class="kv">${P.map(([n, v, c]) => `<span><i class="qd" style="background:${c}"></i>${n}</span><span>${brl0(v)}</span>`).join('')}${cx ? `<hr><span>Salário${D.previsao?.mes === p.mes ? '' : ' (estimado)'}</span><span class="t-ok">${brl0(cx.salario)}</span><span>${cx.salario < total ? 'Falta' : 'Sobra'}</span><span class="${cx.salario < total ? 't-ex' : 't-ok'}">${brl0(Math.abs(cx.salario - total))}</span>` : ''}</div></section>
+    <div class="list">${L.map((x) => cat(x.n, x.v, `${x.I.length} ${x.I.length === 1 ? 'item' : 'itens'}`, x.I.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p><p class="d">${esc(i.sub)}</p></div><div class="val num">${brl(i.valor)}</div></div>`).join(''))).join('')}
+    ${prev ? cat('Ainda previsto', prev, 'pela média dos últimos meses', `<div class="kv in"><span>Pix e débito</span><span>${brl0(cx.partes.pix)}</span><span>Compras até o cartão fechar</span><span>${brl0(cx.faturaEstimada)}</span></div>`, 'var(--gray)') : ''}</div>
+    <p class="note">Conta o que sai da conta em ${esc(mesSo(p.mes))}: a fatura traz compras feitas em ${esc(mesSo(D.gastos.mes))}, que também aparecem naquele mês pela data da compra.</p>`;
+}
+
 function telaGastos() {
-  const temFut = D.futuros && D.futuros.caixa, fut = gastoMes === 'fut' && temFut;
+  const temFut = D.futuros && D.futuros.caixa, fut = gastoMes === 'fut' && temFut, prox = gastoMes === 'prox' && D.proximo;
   const g = gastosDe();
   let h = header('Gastos', syncTxt());
   const aba = (id, nome, on) => `<button data-mes="${id}" aria-pressed="${on}">${esc(nome)}</button>`;
-  h += `<div class="seg" role="group">${mesesDe(D).map((x) => aba(x === D.gastos ? 'atual' : x.mes, mesNome(x.mes), !fut && x === g)).join('')}${temFut ? aba('fut', 'Futuros', !!fut) : ''}</div>`;
+  h += `<div class="seg" role="group">${mesesDe(D).map((x) => aba(x === D.gastos ? 'atual' : x.mes, mesNome(x.mes), !fut && !prox && x === g)).join('')}${D.proximo ? aba('prox', mesNome(D.proximo.mes), !!prox) : ''}${temFut ? aba('fut', 'Futuros', !!fut) : ''}</div>`;
+  if (prox) return h + gastosProximo(D.proximo);
   if (fut) return h + gastosFuturos(D.futuros);
   const s = g.total > g.meta ? 'ex' : g.total > g.meta * .8 ? 'at' : 'ok';
   h += `<section class="card"><p class="lbl">Total variável</p><p class="big round">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>${bar(g.total / g.meta, { fill: `c-${s}` })}
     <p class="cap" style="margin-top:8px">${g.total > g.meta ? `Passou ${brl0(g.total - g.meta)} da meta` : `Livre: ${brl0(g.meta - g.total)}`}${g.projecao ? ` · projeção ${brl0(g.projecao)}` : ''}</p></section>`;
-  const est = g.baldes.filter((b) => b.status === 'estourou'), sem = g.baldes.filter((b) => b.meta == null), resto = g.baldes.filter((b) => b.status !== 'estourou' && b.meta != null);
-  const linha = (b) => { const a = abatido(b); return `<button class="row tap" data-balde="${esc(b.balde)}">${catIco(b.balde)}<div class="grow"><p class="t">${esc(b.balde)}</p>
-      ${a ? `<p class="d">${brl0(b.real + a)} − ${brl0(a)} recebidos</p>` : ''}${b.meta == null ? '' : bar(b.meta ? b.real / b.meta : (b.real ? 1 : 0), { thin: true, fill: `c-${st(b.status)}` })}</div>
-      <div class="val"><p class="num t-${st(b.status)}" style="font-weight:600">${brl0(b.real)}</p><p class="d">${b.meta == null ? 'sem meta' : `de ${brl0(b.meta)}`}</p></div><span class="chev">›</span></button>`; };
-  if (est.length) h += `<h2>Estourou (${est.length})</h2><div class="list">${est.map(linha).join('')}</div>`;
-  h += `<h2>Dentro da meta (${resto.length})</h2><div class="list">${resto.map(linha).join('')}</div>`;
-  if (sem.length) h += `<h2>Ainda sem meta</h2><div class="list">${sem.map(linha).join('')}</div>`;
+  h += `<div class="list">${[...g.baldes].sort((x, y) => y.real - x.real).map((b) => linhaCat(b, g === D.gastos)).join('')}</div>`;
   const recebido = (g.entradas || []).filter((i) => i.valor > 0), aReceber = (g.entradas || []).filter((i) => i.valor <= 0); // compra que outros vão reembolsar
   if (recebido.length) h += `<h2>Dinheiro recebido</h2><div class="list">${recebido.map((i) => linhaItem(i)).join('')}</div><p class="note">Não entra na conta dos gastos. Toque para abater de uma categoria.</p>`;
   if (aReceber.length) h += `<h2>Compras a receber de volta</h2><div class="list">${aReceber.map((i) => linhaItem(i)).join('')}</div><p class="note">Não entram na conta dos gastos. Toque para mover para uma categoria.</p>`;
   if (g.parcelamentosNovos?.length) h += `<h2>Parcelamentos novos no mês</h2><div class="list">${g.parcelamentosNovos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${dia(p.data)} · ${p.n}×</p></div><div class="val num">${brl(p.parcela)}</div></div>`).join('')}</div>`;
   if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => linhaItem(p)).join('')}</div><p class="note">Toque para escolher a categoria.</p>`;
   if (g !== D.gastos) return h; // os fixos mostram a situação do mês atual
-  // Conta que já chegou mas vence no mês que vem não é gasto deste mês: fica separada e fora do total.
-  const rec = D.recorrentes.itens, vemDepois = (x) => x.vence && x.vence.slice(0, 7) > g.mes, doMes = rec.filter((x) => x.esteMes || !vemDepois(x)), doProximo = rec.filter(vemDepois);
+  // Conta que vence no mês que vem não é gasto deste mês: aparece na aba do mês seguinte.
+  const rec = D.recorrentes.itens, vemDepois = (x) => x.vence && x.vence.slice(0, 7) > g.mes, doMes = rec.filter((x) => x.esteMes || !vemDepois(x));
   const fixo = (x, status, cor, quando) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p><p class="d">${esc(x.tipo)} · ${quando}</p></div>
     <div class="val"><p class="num">${brl(x.valor)}</p><p class="d" style="color:${cor}">${status}</p></div></div>`;
   const soma = (L) => brl0(L.reduce((s, x) => s + x.valor, 0));
   h += abre('fixos', 'list', { t: `Gastos fixos de ${mesSo(g.mes)}`, v: soma(doMes) }, doMes.map((x) => fixo(x, x.esteMes ? 'cobrado' : 'a cobrar', x.esteMes ? 'var(--green)' : 'var(--label2)',
     `${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.vence && !x.esteMes ? ` · vence ${dia(x.vence)}` : ''}`)).join(''));
-  if (doProximo.length) h += abre('fixos-depois', 'list', { t: `Contas já recebidas de ${mesSo(doProximo[0].vence)}`, v: soma(doProximo) }, doProximo.map((x) => fixo(x, 'a pagar', 'var(--label2)', `vence ${dia(x.vence)}`)).join(''));
   return h;
 }
 
@@ -324,11 +306,9 @@ function telaCartao() {
     <p class="cap">${brl0(a.parcelado)} em parcelas · ${brl0(a.total - a.parcelado)} à vista</p>
     ${c.limite ? `${bar(c.usado / c.limite)}<p class="cap" style="margin-top:8px">Limite usado ${brl0(c.usado)} de ${brl0(c.limite)} · livre ${brl0(c.disponivel)}</p>` : ''}</section>`;
   if (c.aPagar) h += `<div class="list"><div class="row"><div class="grow"><p class="t">Fatura fechada</p><p class="d">vence ${dia(c.aPagar.vence)}</p></div><div class="val num">${brl(c.aPagar.total - c.aPagar.pago)}</div></div></div>`;
-  const meses = [{ mes: a.mes, total: a.total, cur: true }, ...c.futuras];
-  const max = Math.max(...meses.map((m) => m.total), 1);
   h += `<h2>Já comprometido · ${brl0(a.total + c.totalParceladoFuturo)}</h2><section class="card"><p class="lbl">Parcelas nas próximas faturas</p>
     <p class="big round" style="font-size:30px">${brl(c.totalParceladoFuturo)}</p><p class="cap">depois da fatura aberta</p>
-    <div class="cols">${meses.map((m) => `<div><span class="num">${oculto ? '••' : m.total >= 1000 ? (m.total / 1000).toFixed(1).replace('.', ',') + 'k' : Math.round(m.total)}</span><i class="${m.cur ? 'cur' : ''}" style="height:${Math.max(m.total / max * 80, 3)}px"></i><span>${esc(mesNome(m.mes).slice(0, 3))}</span></div>`).join('')}</div></section>`;
+    ${colunas(c)}</section>`;
   if (c.planos.length) h += abre('planos', 'list', { t: `Compras parceladas (${c.planos.length})`, v: brl0(c.planos.reduce((s, p) => s + p.restante, 0)) }, c.planos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${brl(p.parcela)} × ${p.restantes} restantes · até ${esc(mesNome(p.ate))}</p></div><div class="val num">${brl(p.restante)}</div></div>`).join(''));
   h += abre('lancamentos', 'list', { t: `Lançamentos (${a.itens.length})`, v: brl0(a.total) }, a.itens.map((i) => linhaItem(i, i.balde ? i.balde.replace('Fora: ', '') : '')).join(''));
   return h;
@@ -350,8 +330,8 @@ function render() {
   if (!token) { tabs.hidden = true; view.innerHTML = telaSetup(); return; }
   if (!D) { tabs.hidden = true; view.innerHTML = header('Minhas Finanças', carregando ? 'Carregando…' : '') + (carregando ? '<p class="empty">Buscando seus dados…</p>' : '<p class="empty">Sem dados ainda.</p>'); return; }
   tabs.hidden = false;
-  view.innerHTML = { inicio: telaInicio, metas: telaMetas, gastos: telaGastos, analise: telaAnalise, cartao: telaCartao }[tab]();
-  tabs.innerHTML = `<p class="marca"><img src="icons/icon-192.png" alt="">Minhas Finanças</p>` + TABS.map(([id, nome, ic]) => `<button data-tab="${id}" ${id === tab ? 'aria-current="page"' : ''}>${svg(ic)}<span>${nome}</span></button>`).join('');
+  view.innerHTML = { inicio: telaInicio, metas: telaMetas, gastos: telaGastos, patrimonio: () => header('Patrimônio', syncTxt()) + AN.patrimonio(D), fluxo: () => header('Entra e sai', 'Receitas e despesas', true) + AN.fluxo(D), agenda: telaAgenda, cartao: telaCartao }[tab]();
+  tabs.innerHTML = `<p class="marca"><img src="icons/icon-192.png" alt="">Minhas Finanças</p>` + TABS.map(([id, nome, ic]) => `<button data-tab="${id}" ${id === tab || (id === 'inicio' && SUB.includes(tab)) ? 'aria-current="page"' : ''}>${svg(ic)}<span>${nome}</span></button>`).join('');
 }
 
 function abrirSheet(titulo, corpo) {
@@ -426,11 +406,10 @@ function config() {
 
 // ---------- eventos ----------
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-tab],[data-act],[data-go],[data-mes],[data-ver],[data-balde],[data-item],[data-para],[data-an],[data-cal],[data-dia]');
+  const t = e.target.closest('[data-tab],[data-act],[data-go],[data-mes],[data-ver],[data-balde],[data-item],[data-para],[data-cal],[data-dia]');
   if (!t) return;
   if (t.dataset.tab || t.dataset.go) { aviso = ''; tab = t.dataset.tab || t.dataset.go; store.set(K_TAB, tab); render(); window.scrollTo(0, 0); return; }
   if (t.dataset.ver) { aviso = ''; gastoMes = t.dataset.ver; tab = 'gastos'; store.set(K_TAB, tab); render(); window.scrollTo(0, 0); return; }
-  if (t.dataset.an) { const fora = tab !== 'analise'; aviso = ''; anView = t.dataset.an; tab = 'analise'; store.set(K_TAB, tab); render(); if (fora) window.scrollTo(0, 0); return; }
   if (t.dataset.cal) { calMes = t.dataset.cal; calDia = null; render(); return; }
   if (t.dataset.dia != null) { calDia = t.dataset.dia === calDia ? null : t.dataset.dia || null; render(); return; }
   if (t.dataset.mes) { gastoMes = t.dataset.mes; render(); return; }
