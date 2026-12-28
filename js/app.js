@@ -5,7 +5,7 @@ import { aplicar, escolher, destino, destinos, acharItem, mesesDe, ENTRADAS } fr
 const REPO = 'DropeNunes/minhas-financas-dados';
 const API = `https://api.github.com/repos/${REPO}/contents/dados.json`;
 const API_AJ = `https://api.github.com/repos/${REPO}/contents/ajustes.json`;
-const K_AJ = 'mf.ajustes', K_TOKEN = 'mf.token', K_CACHE = 'mf.dados', K_TAB = 'mf.tab';
+const K_AJ = 'mf.ajustes', K_TOKEN = 'mf.token', K_CACHE = 'mf.dados', K_TAB = 'mf.tab', K_OCULTO = 'mf.oculto';
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view'), tabs = $('#tabs'), sheet = $('#sheet');
 
@@ -17,8 +17,10 @@ const store = {
 
 // ---------- formatação (todo texto vindo dos dados passa por esc) ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const brl = (v, dec = 2) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: dec, maximumFractionDigits: dec });
+let oculto = store.get(K_OCULTO) === '1'; // olho do cabeçalho: esconde os valores em reais
+const brl = (v, dec = 2) => oculto ? 'R$ ••••' : (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: dec, maximumFractionDigits: dec });
 const brl0 = (v) => brl(v, 0);
+const txt = (s) => esc(oculto ? String(s ?? '').replace(/R\$\s?[\d.,]*\d( mil)?/g, 'R$ ••••') : s); // textos prontos dos dados, que trazem valores
 const pct = (v) => `${Math.round((v ?? 0) * 100)}%`;
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const somaMes = (ym, n = 1) => { const t = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
@@ -37,6 +39,20 @@ const st = (s) => s === 'semmeta' ? 'nd' : s === 'estourou' ? 'ex' : s === 'aten
 const bar = (p, o = {}) => `<div class="bar ${o.thin ? 'thin' : ''}"><i class="${o.fill || ''}" style="width:${Math.min(Math.max(p || 0, 0), 1) * 100}%;${o.color ? 'background:' + o.color : ''}"></i>${o.mark != null ? `<b style="left:calc(${Math.min(o.mark, 1) * 100}% - 1px)"></b>` : ''}</div>`;
 
 const ICON = {
+  olho: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  olhoOff: '<path d="M4 4l16 16M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.8 3.5M6.2 7.5A16.5 16.5 0 0 0 2.5 12S6 18.5 12 18.500a9 9 0 0 0 4-.9"/>',
+  banco: '<path d="M3 9.5 12 4l9 5.500zM5.5 10v7M10 10v7M14 10v7M18.5 10v7M3 20h18"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.700L16 9.5"/>',
+  alerta: '<path d="M12 4 2.8 19.500h18.400zM12 10v4.500M12 17v.1"/>',
+  mercado: '<path d="M3 4h2.500l2.2 11h10l2-8H6.3"/><circle cx="9" cy="19" r="1.3"/><circle cx="16.5" cy="19" r="1.3"/>',
+  carro: '<path d="M4 16v-4l2-5.500h12L20 12v4zM4 12h16M6.5 16v2.500M17.5 16v2.5"/>',
+  saude: '<path d="M12 20S3.5 15 3.5 9.200A4.6 4.6 0 0 1 12 6.800a4.6 4.6 0 0 1 8.5 2.400C20.5 15 12 20 12 20z"/>',
+  garfo: '<path d="M7 3v18M4 3v4.500a3 3 0 0 0 6 0V3M17 21v-7h-2.500V7c0-2.5 1.2-4 2.5-4z"/>',
+  pessoa: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.500c.8-4 3.7-6 7.5-6s6.7 2 7.5 6"/>',
+  sacola: '<path d="M5 8h14l1 12.500H4zM8.5 11V7a3.5 3.5 0 0 1 7 0v4"/>',
+  repetir: '<path d="M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3"/>',
+  aviao: '<path d="M21 3 3 10.500l7 3.5 3.5 7z"/><path d="m10 14 4.5-4.5"/>',
+  etiqueta: '<path d="M4 4h8l8.5 8.5-8 8L4 12z"/><circle cx="8.3" cy="8.3" r="1.2"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   goal: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
@@ -45,6 +61,11 @@ const ICON = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
+
+// Ícone e cor de cada categoria; categoria nova cai na etiqueta cinza.
+const CAT = { Mercado: ['mercado', '#10a37a'], Moradia: ['home', '#7c5ce8'], Transporte: ['carro', '#3b82f6'], 'Saúde e cuidados': ['saude', '#e5487f'], 'Restaurantes e lazer': ['garfo', '#e59a1c'],
+  Yasmin: ['pessoa', '#b04fd6'], 'Compras e outros': ['sacola', '#ea7a2f'], Assinaturas: ['repetir', '#0e9bb8'], Viagem: ['aviao', '#5b67e8'] };
+const catIco = (nome) => { const [i, c] = CAT[nome] || ['etiqueta', '#7b8698']; return `<span class="ico" style="background:${c}">${svg(i)}</span>`; };
 
 const TABS = [['inicio', 'Início', 'home'], ['metas', 'Metas', 'goal'], ['gastos', 'Gastos', 'chart'], ['cartao', 'Cartão', 'card']];
 let D = null, AJ = { tx: {}, regras: {} }, tab = store.get(K_TAB) || 'inicio', erro = '', aviso = '', carregando = false;
@@ -98,7 +119,7 @@ async function carregar() {
 // ---------- telas ----------
 function header(titulo, eyebrow) {
   return `<header class="lt"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(titulo)}</h1></div>
-    <div style="display:flex;gap:8px"><button class="tb${carregando ? ' spin' : ''}" data-act="reload" aria-label="Atualizar">${svg('refresh')}</button>
+    <div class="acts"><button class="tb" data-act="olho" aria-label="${oculto ? 'Mostrar valores' : 'Ocultar valores'}">${svg(oculto ? 'olhoOff' : 'olho')}</button><button class="tb${carregando ? ' spin' : ''}" data-act="reload" aria-label="Atualizar">${svg('refresh')}</button>
     <button class="tb" data-act="config" aria-label="Configurações">${svg('gear')}</button></div></header>
     ${erro ? `<p class="err">${esc(erro)}</p>` : aviso ? `<p class="note" style="margin:-6px 4px 14px" role="status">${esc(aviso)}</p>` : ''}`;
 }
@@ -110,27 +131,57 @@ const abertos = new Set(['fut-0']);
 const abre = (id, cls, topo, corpo) => `<details class="mais ${cls}" data-abre="${esc(id)}"${abertos.has(id) ? ' open' : ''}><summary class="${topo.link ? 'link' : 'row tap'}">${topo.link ? esc(topo.link)
   : `<div class="grow"><p class="t">${esc(topo.t)}</p></div>${topo.v ? `<div class="val num ${topo.cor || ''}">${topo.v}</div>` : ''}<span class="chev" aria-hidden="true">›</span>`}</summary>${corpo}</details>`;
 
+// Gasto somado dia a dia; comparações com o mês anterior usam sempre o mesmo dia do mês.
+const ate = (itens, d) => -(itens || []).filter((i) => +i.data.slice(8, 10) <= d).reduce((s, i) => s + i.valor, 0);
+function variacao(b) {
+  const g = D.gastos, ant = D.gastosAnterior?.baldes.find((x) => x.balde === b.balde), a = ant ? ate(ant.itens, g.diaRef) : 0;
+  if (a < 1) return '';
+  const v = Math.round((b.real / a - 1) * 100);
+  return v ? `<span class="var ${v > 0 ? 'up' : 'down'}" aria-label="${Math.abs(v)}% ${v > 0 ? 'a mais' : 'a menos'} que no mesmo período do mês anterior">${v > 0 ? '↑' : '↓'}${Math.min(Math.abs(v), 999)}%</span>` : '';
+}
+const linhaCat = (b) => `<button class="row tap cat" data-balde="${esc(b.balde)}">${catIco(b.balde)}<div class="grow"><div class="cat-l"><p class="t">${esc(b.balde)}</p><p class="cat-v num">${brl0(b.real)}</p>${variacao(b)}</div>
+  <div class="cat-l">${b.meta == null ? '<span class="grow"></span>' : bar(b.meta ? b.real / b.meta : (b.real ? 1 : 0), { thin: true, fill: `c-${st(b.status)}` })}<p class="d ${b.status === 'estourou' ? 't-ex' : ''}">${b.meta == null ? 'sem meta' : `de ${brl0(b.meta)}`}</p></div></div></button>`;
+
+function ritmo() {
+  const g = D.gastos, a = D.gastosAnterior;
+  if (!a) return '';
+  const it = (x) => x.baldes.flatMap((b) => b.itens || []), serie = (x, n) => { const I = it(x); return Array.from({ length: n }, (_, k) => ate(I, k + 1)); };
+  const diasAnt = new Date(+a.mes.slice(0, 4), +a.mes.slice(5, 7), 0).getDate(), A = serie(g, g.diaRef), B = serie(a, diasAnt);
+  if (!A.length) return '';
+  const max = Math.max(...A, ...B, g.meta || 0, 1) * 1.05, W = 340, H = 160, L = 34, X = (d) => L + (d - 1) / 30 * (W - L - 6), Y = (v) => H - 20 - Math.max(v, 0) / max * (H - 30);
+  const linha = (S) => S.map((v, i) => `${i ? 'L' : 'M'}${X(i + 1).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+  const k = (v) => oculto ? '••' : v >= 1000 ? `${(v / 1000).toFixed(1).replace('.', ',')}k` : Math.round(v), dif = A[A.length - 1] - (B[g.diaRef - 1] ?? B[B.length - 1]);
+  return `<section class="card"><div class="ct"><h3>Ritmo do mês</h3><div class="ct-r"><p class="k">vs. ${esc(mesSo(a.mes))}, até o dia ${g.diaRef}</p><p class="num b ${dif > 0 ? 't-ex' : 't-ok'}">${dif > 0 ? '+' : '−'}${brl0(Math.abs(dif))}</p></div></div>
+    <p class="leg"><span><i></i>${esc(mesSo(g.mes))}</span><span><i class="p"></i>${esc(mesSo(a.mes))}</span><span><i class="m"></i>meta</span></p>
+    <svg class="graf" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto acumulado por dia em ${esc(mesSo(g.mes))}, comparado com ${esc(mesSo(a.mes))}">
+    ${[0, .5, 1].map((f) => `<line x1="${L}" x2="${W - 6}" y1="${Y(max * f / 1.05)}" y2="${Y(max * f / 1.05)}" class="g"/><text x="${L - 5}" y="${Y(max * f / 1.05) + 3}" text-anchor="end">${k(max * f / 1.05)}</text>`).join('')}
+    ${[1, 10, 20, 30].map((d) => `<text x="${X(d)}" y="${H - 5}" text-anchor="middle">${d}</text>`).join('')}
+    ${g.meta ? `<path d="M${L},${Y(g.meta)}H${W - 6}" class="mt"/>` : ''}<path d="${linha(A)}L${X(A.length)},${Y(0)}L${X(1)},${Y(0)}Z" class="ar"/><path d="${linha(B)}" class="an"/><path d="${linha(A)}" class="at"/></svg>
+    </section>`;
+}
+
 function telaInicio() {
-  const r = D.resumo, g = D.gastos, fracMes = g.dia / g.diasMes, est = g.baldes.filter((b) => b.status === 'estourou').length;
-  const s = g.projecao > g.meta ? 'ex' : g.total > g.meta * fracMes * 1.1 ? 'at' : 'ok';
-  let h = header('Início', syncTxt());
-  h += `<button class="card toca" data-ver="atual"><p class="lbl">Gastos de ${esc(mesSo(g.mes))}</p>
-    <p class="big round">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>${bar(g.total / g.meta, { fill: `c-${s}`, mark: fracMes })}
-    <p class="cap" style="margin-top:8px">${est ? `${est} ${est > 1 ? 'categorias passaram' : 'categoria passou'} da meta` : 'Nenhuma categoria passou da meta'}</p></button>`;
-  const fechada = r.faturaAPagar;
-  h += `<div class="grid2"><div class="tile"><p class="k">Na conta</p><p class="v round">${brl0(r.saldoContas)}</p></div>
-    <button class="tile toca" data-go="cartao"><p class="k">Fatura de ${esc(mesSo(D.cartao.aberta.mes))}</p><p class="v round">${brl0(r.faturaAberta)}</p>${fechada ? `<p class="s">Fechada: ${brl0(fechada.total - fechada.pago)} vence ${dia(fechada.vence)}</p>` : ''}</button></div>`;
-  h += cartaoPrevisao();
-  h += `<div class="list">${D.metas.map((m) => `<button class="row tap" data-go="metas"><div class="grow"><p class="t">${esc(m.nome)}</p>${bar(m.progresso, { thin: true, color: corMeta(m) })}</div>
-    <div class="val round" style="font-weight:600">${pct(m.progresso)}</div></button>`).join('')}</div>`;
-  // Categoria estourada já está no cartão de gastos; aqui ficam só os outros avisos.
-  const avisos = D.alertas.filter((a) => a.tipo !== 'balde');
-  if (avisos.length) {
-    h += '<h2>Atenção</h2><div class="list">' + avisos.map((a) => {
-      const c = a.nivel === 'vermelho' ? 'var(--red)' : a.nivel === 'laranja' ? 'var(--orange)' : 'var(--gray)';
-      return `<div class="alert"><span class="dot" style="background:${c};margin-top:5px"></span><span>${esc(a.texto)}</span></div>`;
-    }).join('') + '</div>';
-  }
+  const r = D.resumo, g = D.gastos, fechada = r.faturaAPagar, rdb = D.metas.find((m) => m.tipo !== 'divida');
+  const h0 = new Date().getHours(), t = mesLongo(g.mes).replace(' de ', ' ');
+  let h = header(t[0].toUpperCase() + t.slice(1), h0 < 5 || h0 >= 18 ? 'Boa noite' : h0 < 12 ? 'Bom dia' : 'Boa tarde');
+  const stat = (k, v, cor, s, at) => `<${at ? `button ${at}` : 'div'} class="stat"><p class="k">${k}</p><p class="v num ${cor}">${v}</p>${s ? `<p class="s">${s}</p>` : ''}</${at ? 'button' : 'div'}>`;
+  h += `<section class="card hero"><p class="lbl">Saldo em conta</p><p class="big">${brl(r.saldoContas)}</p>
+    <div class="chips">${(D.contas || []).map((c) => `<span class="chip">${svg('banco')}${esc(c.banco)} <b class="num">${brl(c.saldo)}</b></span>`).join('')}</div>
+    <div class="stats">${stat('Gasto no mês', brl0(g.total), g.total > g.meta ? 't-ex' : '', `meta ${brl0(g.meta)}`, 'data-ver="atual"')}
+    ${stat('Projeção do mês', brl0(g.projecao), g.projecao > g.meta ? 't-ex' : 't-ok', g.projecao > g.meta ? `${brl0(g.projecao - g.meta)} acima` : 'dentro da meta')}
+    ${stat(`Fatura de ${esc(mesSo(D.cartao.aberta.mes))}`, brl0(r.faturaAberta), '', fechada ? `fechada: ${brl0(fechada.total - fechada.pago)}, vence ${dia(fechada.vence)}` : 'aberta', 'data-go="cartao"')}
+    ${rdb ? stat('Investido', brl0(rdb.saldo), 't-ok', `${pct(rdb.progresso)} da meta`, 'data-go="metas"') : ''}</div>
+    <p class="sync">${esc(syncTxt())}</p></section>`;
+  // As categorias estouradas viram um aviso só; os outros avisos aparecem inteiros.
+  const est = g.baldes.filter((b) => b.status === 'estourou').length;
+  const avisos = [...(est ? [{ texto: est > 1 ? `${est} categorias passaram da meta` : '1 categoria passou da meta' }] : []), ...D.alertas.filter((a) => a.tipo !== 'balde')];
+  h += avisos.length ? `<section class="faixa av">${svg('alerta')}<div>${avisos.map((a) => `<p>${txt(a.texto)}</p>`).join('')}</div></section>` : `<section class="faixa">${svg('check')}<div><p>Tudo em dia</p></div></section>`;
+  const cats = [...g.baldes].filter((b) => b.real || b.meta).sort((x, y) => y.real - x.real);
+  h += `<div class="cols2"><section class="card flush"><div class="ct"><h3>Gastos por categoria</h3><button class="lk" data-ver="atual">Ver tudo</button></div>${cats.map(linhaCat).join('')}</section>
+    <div>${ritmo()}${cartaoPrevisao()}</div></div>`;
+  h += `<section class="card flush"><div class="ct"><h3>Progresso das metas</h3><button class="lk" data-go="metas">Ver metas</button></div>${D.metas.map((m) => { const mes = m.tipo === 'divida' ? m.extraMensal : m.aporteMensal, div = m.tipo === 'divida';
+    return `<button class="row tap cat" data-go="metas"><span class="ico" style="background:${corMeta(m)}">${svg('goal')}</span><div class="grow"><div class="cat-l"><p class="t">${esc(m.nome)}</p><p class="cat-v num">${pct(m.progresso)}</p></div>
+      ${bar(m.progresso, { thin: true, color: corMeta(m) })}<p class="d">${div ? `Faltam ${brl0(m.saldo)}` : `${brl0(m.saldo)} de ${brl0(m.alvo)}`} · ${mes > 0 ? `${brl0(mes)}/mês${div ? ' além da parcela' : ''}` : 'no ritmo certo'}</p></div></button>`; }).join('')}</section>`;
   return h;
 }
 
@@ -162,8 +213,8 @@ function telaMetas() {
   let h = header('Metas', `Prazo: ${mesLongo(D.metas[0]?.prazo)} · ${D.metas[0]?.mesesRestantes} meses`);
   h += somaMetas();
   for (const m of D.metas) {
-    const cor = corMeta(m), nota = m.nota ? `<p class="cap" style="margin-top:12px;font-size:13px">${esc(m.nota)}</p>` : '';
-    h += `<section class="card goal"><div class="goal-head"><span class="badge" style="background:${cor}">${m.ordem}º</span><p class="lbl" style="color:var(--label)">${esc(m.nome)}</p></div>`;
+    const cor = corMeta(m), nota = m.nota ? `<p class="cap" style="margin-top:12px;font-size:13px">${txt(m.nota)}</p>` : '';
+    h += `<section class="card goal"><div class="goal-head"><span class="ico" style="background:${cor}">${m.ordem}º</span><p class="lbl" style="color:var(--label)">${esc(m.nome)}</p></div>`;
     if (m.tipo === 'divida') {
       h += `<p class="big round">${brl0(m.saldo)}<small>${m.estimado ? 'estimado' : 'a quitar'}</small></p>${bar(m.progresso, { color: cor })}
         <p class="cap" style="margin-top:8px">${m.noPrazoSoParcela ? 'Só a parcela já quita no prazo.' : `Faltam <b style="color:${cor}">${brl0(m.extraMensal)}/mês</b> além da parcela para quitar até ${esc(mesNome(m.prazo))}.`}</p>`;
@@ -215,7 +266,7 @@ function gastosFuturos(f) {
     <p class="note" style="margin-bottom:12px">Cada gasto entra uma vez só. Academia e assinaturas pagas no cartão já estão na fatura.</p>`;
   h += abre('custo', 'list', { t: 'Custo de vida previsto', v: `${brl0(f.custo.total)}/mês` }, f.custo.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p></div><div class="val num">${brl0(i.valor)}</div></div>`).join(''));
   h += abre('fut-calculo', 'list', { t: 'Como é calculado' }, `<p class="note">O dinheiro conta na data em que sai da conta. Compra no cartão até o dia ${c.fechamento} entra na fatura do mês seguinte; depois disso, na outra. O que sobra num mês é o saldo inicial do seguinte, e a fatura seguinte sai dali e do próximo salário.</p>
-    <p class="note">Custo de vida: contas fixas pelo valor atual, energia pela média das 6 últimas contas e o resto pela média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}, sem os gastos atípicos${f.foraDaMedia?.length ? ` e sem ${esc(f.foraDaMedia.map(mesNome).join(', '))}, mês de viagem` : ''}. Pelo histórico, ${brl0(c.cartaoMes)} vão no cartão e ${brl0(f.custo.total - c.cartaoMes)} em Pix, débito e boleto.</p>${f.nota ? `<p class="note">${esc(f.nota)}</p>` : ''}`);
+    <p class="note">Custo de vida: contas fixas pelo valor atual, energia pela média das 6 últimas contas e o resto pela média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}, sem os gastos atípicos${f.foraDaMedia?.length ? ` e sem ${esc(f.foraDaMedia.map(mesNome).join(', '))}, mês de viagem` : ''}. Pelo histórico, ${brl0(c.cartaoMes)} vão no cartão e ${brl0(f.custo.total - c.cartaoMes)} em Pix, débito e boleto.</p>${f.nota ? `<p class="note">${txt(f.nota)}</p>` : ''}`);
   return h;
 }
 
@@ -230,7 +281,7 @@ function telaGastos() {
   h += `<section class="card"><p class="lbl">Total variável</p><p class="big round">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>${bar(g.total / g.meta, { fill: `c-${s}` })}
     <p class="cap" style="margin-top:8px">${g.total > g.meta ? `Passou ${brl0(g.total - g.meta)} da meta` : `Livre: ${brl0(g.meta - g.total)}`}${g.projecao ? ` · projeção ${brl0(g.projecao)}` : ''}</p></section>`;
   const est = g.baldes.filter((b) => b.status === 'estourou'), sem = g.baldes.filter((b) => b.meta == null), resto = g.baldes.filter((b) => b.status !== 'estourou' && b.meta != null);
-  const linha = (b) => { const a = abatido(b); return `<button class="row tap" data-balde="${esc(b.balde)}"><div class="grow"><p class="t">${esc(b.balde)}</p>
+  const linha = (b) => { const a = abatido(b); return `<button class="row tap" data-balde="${esc(b.balde)}">${catIco(b.balde)}<div class="grow"><p class="t">${esc(b.balde)}</p>
       ${a ? `<p class="d">${brl0(b.real + a)} − ${brl0(a)} recebidos</p>` : ''}${b.meta == null ? '' : bar(b.meta ? b.real / b.meta : (b.real ? 1 : 0), { thin: true, fill: `c-${st(b.status)}` })}</div>
       <div class="val"><p class="num t-${st(b.status)}" style="font-weight:600">${brl0(b.real)}</p><p class="d">${b.meta == null ? 'sem meta' : `de ${brl0(b.meta)}`}</p></div><span class="chev">›</span></button>`; };
   if (est.length) h += `<h2>Estourou (${est.length})</h2><div class="list">${est.map(linha).join('')}</div>`;
@@ -264,7 +315,7 @@ function telaCartao() {
   const max = Math.max(...meses.map((m) => m.total), 1);
   h += `<h2>Já comprometido · ${brl0(a.total + c.totalParceladoFuturo)}</h2><section class="card"><p class="lbl">Parcelas nas próximas faturas</p>
     <p class="big round" style="font-size:30px">${brl(c.totalParceladoFuturo)}</p><p class="cap">depois da fatura aberta</p>
-    <div class="cols">${meses.map((m) => `<div><span class="num">${m.total >= 1000 ? (m.total / 1000).toFixed(1).replace('.', ',') + 'k' : Math.round(m.total)}</span><i class="${m.cur ? 'cur' : ''}" style="height:${Math.max(m.total / max * 80, 3)}px"></i><span>${esc(mesNome(m.mes).slice(0, 3))}</span></div>`).join('')}</div></section>`;
+    <div class="cols">${meses.map((m) => `<div><span class="num">${oculto ? '••' : m.total >= 1000 ? (m.total / 1000).toFixed(1).replace('.', ',') + 'k' : Math.round(m.total)}</span><i class="${m.cur ? 'cur' : ''}" style="height:${Math.max(m.total / max * 80, 3)}px"></i><span>${esc(mesNome(m.mes).slice(0, 3))}</span></div>`).join('')}</div></section>`;
   if (c.planos.length) h += abre('planos', 'list', { t: `Compras parceladas (${c.planos.length})`, v: brl0(c.planos.reduce((s, p) => s + p.restante, 0)) }, c.planos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${brl(p.parcela)} × ${p.restantes} restantes · até ${esc(mesNome(p.ate))}</p></div><div class="val num">${brl(p.restante)}</div></div>`).join(''));
   h += abre('lancamentos', 'list', { t: `Lançamentos (${a.itens.length})`, v: brl0(a.total) }, a.itens.map((i) => linhaItem(i, i.balde ? i.balde.replace('Fora: ', '') : '')).join(''));
   return h;
@@ -287,7 +338,7 @@ function render() {
   if (!D) { tabs.hidden = true; view.innerHTML = header('Minhas Finanças', carregando ? 'Carregando…' : '') + (carregando ? '<p class="empty">Buscando seus dados…</p>' : '<p class="empty">Sem dados ainda.</p>'); return; }
   tabs.hidden = false;
   view.innerHTML = { inicio: telaInicio, metas: telaMetas, gastos: telaGastos, cartao: telaCartao }[tab]();
-  tabs.innerHTML = TABS.map(([id, nome, ic]) => `<button data-tab="${id}" ${id === tab ? 'aria-current="page"' : ''}>${svg(ic)}<span>${nome}</span></button>`).join('');
+  tabs.innerHTML = `<p class="marca"><img src="icons/icon-192.png" alt="">Minhas Finanças</p>` + TABS.map(([id, nome, ic]) => `<button data-tab="${id}" ${id === tab ? 'aria-current="page"' : ''}>${svg(ic)}<span>${nome}</span></button>`).join('');
 }
 
 function abrirSheet(titulo, corpo) {
@@ -356,7 +407,7 @@ function config() {
   abrirSheet('Configurações', `<div class="list"><div class="row"><div class="grow"><p class="t">Dados bancários</p><p class="d">${D ? esc(new Date(D.ultimaSync).toLocaleString('pt-BR')) : '—'}</p></div></div>
     <div class="row"><div class="grow"><p class="t">Gerado pela rotina</p><p class="d">${D ? esc(new Date(D.geradoEm).toLocaleString('pt-BR')) : '—'}</p></div></div></div>
     <p class="note" style="margin:0 4px 14px">A rotina na nuvem atualiza os bancos a cada 4 dias (limite do Open Finance) e reconstrói os dados. Para trocar a categoria de um gasto, toque nele. Metas e prazos: peça ao Claude no projeto Financeiro.</p>
-    <p class="note" style="margin:0 4px 14px">A FHE é informada à mão porque a Poupex não está no Open Finance. ${esc(D?.fixosFora || '')}</p>
+    <p class="note" style="margin:0 4px 14px">A FHE é informada à mão porque a Poupex não está no Open Finance. ${txt(D?.fixosFora || '')}</p>
     <button class="btn dan" data-act="logout">Remover o token deste iPhone</button>`);
 }
 
@@ -369,9 +420,10 @@ document.addEventListener('click', (e) => {
   if (t.dataset.mes) { gastoMes = t.dataset.mes; render(); return; }
   if (t.dataset.item) { if (!sheet.open) baldeAberto = null; return editarItem(t.dataset.item); }
   if (t.dataset.para) return mover(t.dataset.para);
-  if (t.dataset.balde) return detalheBalde(t.dataset.balde);
+  if (t.dataset.balde) { if (tab === 'inicio') gastoMes = 'atual'; return detalheBalde(t.dataset.balde); }
   const a = t.dataset.act;
   if (a === 'reload') { aviso = 'Dados relidos. Este botão não consulta os bancos: quem faz isso é a rotina, a cada 4 dias.'; carregar(); }
+  else if (a === 'olho') { oculto = !oculto; store.set(K_OCULTO, oculto ? '1' : '0'); render(); }
   else if (a === 'config') config();
   else if (a === 'auto') mover(null);
   else if (a === 'sempre') mover(editando?.sugerir);
