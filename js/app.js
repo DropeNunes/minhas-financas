@@ -1,6 +1,7 @@
 // Minhas Finanças — lê o dados.json do repositório privado (via API do GitHub, com o token guardado neste
 // aparelho) e mostra metas, gastos, cartão e fixos. Nenhum dado fica neste repositório público.
 // A única coisa que o app grava é o ajustes.json (categorias escolhidas pelo Pedro).
+import { criarAnalise } from './analise.js';
 import { aplicar, escolher, destino, destinos, acharItem, mesesDe, ENTRADAS } from './ajustes.js';
 const REPO = 'DropeNunes/minhas-financas-dados';
 const API = `https://api.github.com/repos/${REPO}/contents/dados.json`;
@@ -41,6 +42,7 @@ const bar = (p, o = {}) => `<div class="bar ${o.thin ? 'thin' : ''}"><i class="$
 const ICON = {
   olho: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
   olhoOff: '<path d="M4 4l16 16M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.8 3.5M6.2 7.5A16.5 16.5 0 0 0 2.5 12S6 18.5 12 18.500a9 9 0 0 0 4-.9"/>',
+  analise: '<path d="M3 17.5 9 11l4 4 8-9M15 6h6v6"/>',
   banco: '<path d="M3 9.5 12 4l9 5.500zM5.5 10v7M10 10v7M14 10v7M18.5 10v7M3 20h18"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.700L16 9.5"/>',
   alerta: '<path d="M12 4 2.8 19.500h18.400zM12 10v4.500M12 17v.1"/>',
@@ -67,7 +69,7 @@ const CAT = { Mercado: ['mercado', '#10a37a'], Moradia: ['home', '#7c5ce8'], Tra
   Yasmin: ['pessoa', '#b04fd6'], 'Compras e outros': ['sacola', '#ea7a2f'], Assinaturas: ['repetir', '#0e9bb8'], Viagem: ['aviao', '#5b67e8'] };
 const catIco = (nome) => { const [i, c] = CAT[nome] || ['etiqueta', '#7b8698']; return `<span class="ico" style="background:${c}">${svg(i)}</span>`; };
 
-const TABS = [['inicio', 'Início', 'home'], ['metas', 'Metas', 'goal'], ['gastos', 'Gastos', 'chart'], ['cartao', 'Cartão', 'card']];
+const TABS = [['inicio', 'Início', 'home'], ['metas', 'Metas', 'goal'], ['gastos', 'Gastos', 'chart'], ['analise', 'Análise', 'analise'], ['cartao', 'Cartão', 'card']];
 let D = null, AJ = { tx: {}, regras: {} }, tab = store.get(K_TAB) || 'inicio', erro = '', aviso = '', carregando = false;
 
 // ---------- dados ----------
@@ -131,6 +133,17 @@ const abertos = new Set(['fut-0']);
 const abre = (id, cls, topo, corpo) => `<details class="mais ${cls}" data-abre="${esc(id)}"${abertos.has(id) ? ' open' : ''}><summary class="${topo.link ? 'link' : 'row tap'}">${topo.link ? esc(topo.link)
   : `<div class="grow"><p class="t">${esc(topo.t)}</p></div>${topo.v ? `<div class="val num ${topo.cor || ''}">${topo.v}</div>` : ''}<span class="chev" aria-hidden="true">›</span>`}</summary>${corpo}</details>`;
 
+// Valor curto, para eixos de gráfico.
+const k = (v) => oculto ? '••' : Math.abs(v) >= 1000 ? `${(Math.round(v / 100) / 10).toLocaleString('pt-BR').replace('-', '−')}k` : String(Math.round(v));
+const AN = criarAnalise({ esc, txt, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, svg, abre, k });
+let anView = 'pat', calMes = null, calDia = null;
+function telaAnalise() {
+  const aba = (id, n) => `<button data-an="${id}" aria-pressed="${id === anView}">${n}</button>`;
+  if (!calMes || calMes < D.gastos.mes) calMes = D.gastos.mes;
+  return header('Análise', syncTxt()) + `<div class="seg" role="group">${aba('pat', 'Patrimônio')}${aba('flu', 'Entra e sai')}${aba('cal', 'Calendário')}</div>`
+    + (anView === 'pat' ? AN.patrimonio(D) : anView === 'flu' ? AN.fluxo(D) : AN.calendario(D, calMes, calDia));
+}
+
 // Gasto somado dia a dia; comparações com o mês anterior usam sempre o mesmo dia do mês.
 const ate = (itens, d) => -(itens || []).filter((i) => +i.data.slice(8, 10) <= d).reduce((s, i) => s + i.valor, 0);
 function variacao(b) {
@@ -150,7 +163,7 @@ function ritmo() {
   if (!A.length) return '';
   const max = Math.max(...A, ...B, g.meta || 0, 1) * 1.05, W = 340, H = 160, L = 34, X = (d) => L + (d - 1) / 30 * (W - L - 6), Y = (v) => H - 20 - Math.max(v, 0) / max * (H - 30);
   const linha = (S) => S.map((v, i) => `${i ? 'L' : 'M'}${X(i + 1).toFixed(1)},${Y(v).toFixed(1)}`).join('');
-  const k = (v) => oculto ? '••' : v >= 1000 ? `${(v / 1000).toFixed(1).replace('.', ',')}k` : Math.round(v), dif = A[A.length - 1] - (B[g.diaRef - 1] ?? B[B.length - 1]);
+  const dif = A[A.length - 1] - (B[g.diaRef - 1] ?? B[B.length - 1]);
   return `<section class="card"><div class="ct"><h3>Ritmo do mês</h3><div class="ct-r"><p class="k">vs. ${esc(mesSo(a.mes))}, até o dia ${g.diaRef}</p><p class="num b ${dif > 0 ? 't-ex' : 't-ok'}">${dif > 0 ? '+' : '−'}${brl0(Math.abs(dif))}</p></div></div>
     <p class="leg"><span><i></i>${esc(mesSo(g.mes))}</span><span><i class="p"></i>${esc(mesSo(a.mes))}</span><span><i class="m"></i>meta</span></p>
     <svg class="graf" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasto acumulado por dia em ${esc(mesSo(g.mes))}, comparado com ${esc(mesSo(a.mes))}">
@@ -178,7 +191,7 @@ function telaInicio() {
   h += avisos.length ? `<section class="faixa av">${svg('alerta')}<div>${avisos.map((a) => `<p>${txt(a.texto)}</p>`).join('')}</div></section>` : `<section class="faixa">${svg('check')}<div><p>Tudo em dia</p></div></section>`;
   const cats = [...g.baldes].filter((b) => b.real || b.meta).sort((x, y) => y.real - x.real);
   h += `<div class="cols2"><section class="card flush"><div class="ct"><h3>Gastos por categoria</h3><button class="lk" data-ver="atual">Ver tudo</button></div>${cats.map(linhaCat).join('')}</section>
-    <div>${ritmo()}${cartaoPrevisao()}</div></div>`;
+    <div>${ritmo()}${cartaoPrevisao()}${AN.proximas(D)}</div></div>`;
   h += `<section class="card flush"><div class="ct"><h3>Progresso das metas</h3><button class="lk" data-go="metas">Ver metas</button></div>${D.metas.map((m) => { const mes = m.tipo === 'divida' ? m.extraMensal : m.aporteMensal, div = m.tipo === 'divida';
     return `<button class="row tap cat" data-go="metas"><span class="ico" style="background:${corMeta(m)}">${svg('goal')}</span><div class="grow"><div class="cat-l"><p class="t">${esc(m.nome)}</p><p class="cat-v num">${pct(m.progresso)}</p></div>
       ${bar(m.progresso, { thin: true, color: corMeta(m) })}<p class="d">${div ? `Faltam ${brl0(m.saldo)}` : `${brl0(m.saldo)} de ${brl0(m.alvo)}`} · ${mes > 0 ? `${brl0(mes)}/mês${div ? ' além da parcela' : ''}` : 'no ritmo certo'}</p></div></button>`; }).join('')}</section>`;
@@ -337,7 +350,7 @@ function render() {
   if (!token) { tabs.hidden = true; view.innerHTML = telaSetup(); return; }
   if (!D) { tabs.hidden = true; view.innerHTML = header('Minhas Finanças', carregando ? 'Carregando…' : '') + (carregando ? '<p class="empty">Buscando seus dados…</p>' : '<p class="empty">Sem dados ainda.</p>'); return; }
   tabs.hidden = false;
-  view.innerHTML = { inicio: telaInicio, metas: telaMetas, gastos: telaGastos, cartao: telaCartao }[tab]();
+  view.innerHTML = { inicio: telaInicio, metas: telaMetas, gastos: telaGastos, analise: telaAnalise, cartao: telaCartao }[tab]();
   tabs.innerHTML = `<p class="marca"><img src="icons/icon-192.png" alt="">Minhas Finanças</p>` + TABS.map(([id, nome, ic]) => `<button data-tab="${id}" ${id === tab ? 'aria-current="page"' : ''}>${svg(ic)}<span>${nome}</span></button>`).join('');
 }
 
@@ -413,10 +426,13 @@ function config() {
 
 // ---------- eventos ----------
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-tab],[data-act],[data-go],[data-mes],[data-ver],[data-balde],[data-item],[data-para]');
+  const t = e.target.closest('[data-tab],[data-act],[data-go],[data-mes],[data-ver],[data-balde],[data-item],[data-para],[data-an],[data-cal],[data-dia]');
   if (!t) return;
   if (t.dataset.tab || t.dataset.go) { aviso = ''; tab = t.dataset.tab || t.dataset.go; store.set(K_TAB, tab); render(); window.scrollTo(0, 0); return; }
   if (t.dataset.ver) { aviso = ''; gastoMes = t.dataset.ver; tab = 'gastos'; store.set(K_TAB, tab); render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.an) { const fora = tab !== 'analise'; aviso = ''; anView = t.dataset.an; tab = 'analise'; store.set(K_TAB, tab); render(); if (fora) window.scrollTo(0, 0); return; }
+  if (t.dataset.cal) { calMes = t.dataset.cal; calDia = null; render(); return; }
+  if (t.dataset.dia != null) { calDia = t.dataset.dia === calDia ? null : t.dataset.dia || null; render(); return; }
   if (t.dataset.mes) { gastoMes = t.dataset.mes; render(); return; }
   if (t.dataset.item) { if (!sheet.open) baldeAberto = null; return editarItem(t.dataset.item); }
   if (t.dataset.para) return mover(t.dataset.para);
