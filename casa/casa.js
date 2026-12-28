@@ -1,6 +1,6 @@
-// Gastos da casa — versão simples, só leitura. Lê o casa.json de um repositório privado próprio, que não tem
-// mais nada além do que aparece aqui. O que entra nesse arquivo é decidido no scripts/casa.py do repo de dados.
-const API = 'https://api.github.com/repos/DropeNunes/minhas-financas-casa-dados/contents/casa.json';
+// Gastos da casa — versão simples, só leitura. Do repositório privado de dados, lê só o casa.json.
+// O que entra nesse arquivo é decidido no scripts/casa.py de lá.
+const API = 'https://api.github.com/repos/DropeNunes/minhas-financas-dados/contents/casa.json';
 const K_TOKEN = 'casa.token', K_CACHE = 'casa.dados', K_TAB = 'casa.tab';
 const $ = (s) => document.querySelector(s);
 const view = $('#view'), tabs = $('#tabs'), sheet = $('#sheet');

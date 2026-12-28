@@ -7,5 +7,5 @@ para salvar as categorias trocadas no app, no `ajustes.json`.
 
 Abrir: https://dropenunes.github.io/minhas-financas/ → Safari → Compartilhar → Adicionar à Tela de Início.
 
-`casa/` é uma versão simples, só leitura (gastos do mês, cartão e uma meta). Lê outro repositório privado, que só tem o `casa.json`:
+`casa/` é uma versão simples, só leitura (gastos do mês, cartão e uma meta). Lê só o `casa.json` do repositório privado de dados:
 https://dropenunes.github.io/minhas-financas/casa/
