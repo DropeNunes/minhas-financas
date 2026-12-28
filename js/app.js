@@ -43,6 +43,8 @@ const ICON = {
   olho: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
   olhoOff: '<path d="M4 4l16 16M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.8 3.5M6.2 7.5A16.5 16.5 0 0 0 2.5 12S6 18.5 12 18.500a9 9 0 0 0 4-.9"/>',
   analise: '<path d="M3 17.5 9 11l4 4 8-9M15 6h6v6"/>',
+  escudo: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8 7.5 9.5 4.3-1.5 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.2 10"/>',
+  nota: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5"/>',
   banco: '<path d="M3 9.5 12 4l9 5.500zM5.5 10v7M10 10v7M14 10v7M18.5 10v7M3 20h18"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.700L16 9.5"/>',
   alerta: '<path d="M12 4 2.8 19.500h18.400zM12 10v4.500M12 17v.1"/>',
@@ -138,7 +140,7 @@ const abre = (id, cls, topo, corpo) => `<details class="mais ${cls}" data-abre="
 
 // Valor curto, para eixos de gráfico.
 const k = (v) => oculto ? '••' : Math.abs(v) >= 1000 ? `${(Math.round(v / 100) / 10).toLocaleString('pt-BR').replace('-', '−')}k` : String(Math.round(v));
-const AN = criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, abre, k });
+const AN = criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, abre, k, svg, pct });
 let calMes = null, calDia = null;
 function telaAgenda() {
   if (!calMes || calMes < D.gastos.mes) calMes = D.gastos.mes;

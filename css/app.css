@@ -214,6 +214,8 @@ summary::-webkit-details-marker { display: none; }
 .cat-v.t-ex { color: var(--red); } .leg i.ls { border-top: 2px dashed var(--green); } .leg i.qd { width: 9px; height: 9px; border: 0; margin-right: 5px; }
 .graf.pil { margin-top: 14px; } .graf .sal { stroke: var(--green); stroke-width: 1.5; stroke-dasharray: 5 4; } .graf text.neg { fill: var(--red); font-weight: 600; } .graf text.mais_ { fill: var(--green); font-weight: 600; }
 
+.comp-t { padding: 16px 18px 12px; } .comp-t .pilha { margin-bottom: 0; } .comp .val .d { font-size: 13px; }
+
 /* computador: menu lateral e duas colunas */
 @media (min-width: 900px) {
   body:has(#tabs:not([hidden])) main { margin-left: 240px; max-width: 1120px; padding: 32px 36px; }

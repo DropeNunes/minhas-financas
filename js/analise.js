@@ -1,5 +1,5 @@
 // Aba Patrimônio e as telas abertas pelo Início: receitas x despesas e calendário de contas. Só lê os dados; não grava nada.
-export function criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, abre, k }) {
+export function criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes, dia, abre, k, svg, pct }) {
   const linha = (a, b, cl = '') => `<span>${a}</span><span class="${cl}">${b}</span>`;
   const sinal = (v) => `${v < 0 ? '−' : '+'}${brl0(Math.abs(v))}`;
   const cor = (v) => (v < 0 ? 't-ex' : 't-ok');
@@ -61,9 +61,15 @@ export function criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes
     }
     const F = D.patrimonio || [];
     if (F.length > 1) h += `<h2>Total no fim de cada mês</h2><div class="list">${[...F].reverse().map((f) => { const v = f.contas + f.reserva + f.investido + (f.carro || 0) - f.dividas - f.cartao; return `<div class="row"><div class="grow"><p class="t">${esc(mesLongo(f.mes))}</p></div><div class="val num b ${cor(v)}">${sinal(v)}</div></div>`; }).join('')}</div>`;
-    h += `<h2>Composição</h2><div class="list"><div class="kv in" style="padding-top:14px">${linha('Contas', brl0(r.saldoContas))}${linha('Reserva de emergência', brl0(r.reservaEmergencia))}${inv.map((m) => linha('Investimentos', brl0(m.saldo))).join('')}${carro ? linha(esc(D.carro.nome), brl0(carro)) : ''}
-      ${div.map((m) => linha(`${esc(m.nome.replace(/^Quitar [ao] /, 'Consignado '))}${m.estimado ? ' (estimado)' : ''}`, `−${brl0(m.saldo)}`)).join('')}${linha('Cartão, com parcelas a vencer', `−${brl0(cartao)}`)}<hr>${linha('Patrimônio líquido', sinal(total), cor(total))}</div></div>
-      <p class="note">Investimentos pelo valor bruto, sem descontar o IR.${carro ? ` Carro pela tabela FIPE de ${esc(mesNome(D.carro.ref))}.` : ''} Valores a receber não entram.</p>`;
+    // Composição: um cartão para o que tem e outro para o que deve; a barra do topo usa as cores dos ícones.
+    const grupo = (titulo, tot, cl, L) => {
+      const I = L.filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
+      return `<section class="card flush comp"><div class="comp-t"><div class="ct"><h3>${titulo}</h3><p class="num b ${cl}">${brl0(tot)}</p></div><div class="pilha">${I.map((x) => `<i style="flex:${x.v};background:${x.c}"></i>`).join('')}</div></div>
+        ${I.map((x) => `<div class="row cat"><span class="ico" style="background:${x.c}">${svg(x.i)}</span><div class="grow"><p class="t">${esc(x.n)}</p>${x.s ? `<p class="d">${esc(x.s)}</p>` : ''}</div><div class="val"><p class="num cat-v">${brl0(x.v)}</p><p class="d num">${pct(x.v / tot)}</p></div></div>`).join('')}</section>`;
+    };
+    h += `<div class="cols2">${grupo('Tenho', tem, 't-ok', [...inv.map((m) => ({ n: 'Investimentos', v: m.saldo, i: 'analise', c: '#10a37a' })), { n: carro ? D.carro.nome.replace(/ \d{4}$/, '') : '', s: carro ? `FIPE ${mesNome(D.carro.ref)}` : '', v: carro, i: 'carro', c: '#3b82f6' },
+      { n: 'Contas', v: r.saldoContas, i: 'banco', c: '#e59a1c' }, { n: 'Reserva', v: r.reservaEmergencia, i: 'escudo', c: '#7c5ce8' }])}
+      ${grupo('Devo', deve, 't-ex', [...div.map((m, i) => ({ n: m.nome.replace(/^Quitar [ao] /, 'Consignado ').replace(/ \(.*\)$/, ''), s: m.estimado ? 'estimado' : '', v: m.saldo, i: 'nota', c: ['#e5487f', '#dc2f52', '#ea7a2f'][i] || '#7b8698' })), { n: 'Cartão', s: 'com as parcelas', v: cartao, i: 'card', c: '#ea7a2f' }])}</div>`;
     return h;
   }
 
