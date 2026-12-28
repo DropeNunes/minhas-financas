@@ -57,7 +57,7 @@ export function criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes
         ${eixo.map((v) => `<line x1="${L}" x2="${W - 10}" y1="${Y(v)}" y2="${Y(v)}" class="g"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${k(v)}</text>`).join('')}
         ${S.map((x, i) => (n - i) % cada ? '' : `<text x="${X(i)}" y="${H - 4}" text-anchor="${i === n ? 'end' : 'middle'}">${esc(mesNome(x[0]))}</text>`).join('')}
         <path d="${P}L${X(n)},${Y(Math.max(min, 0))}L${X(0)},${Y(Math.max(min, 0))}Z" class="ar"/><path d="${P}" class="at"/><circle cx="${X(n)}" cy="${Y(V[n])}" r="4" class="pt"/></svg>
-        <p class="cap" style="font-size:13px;margin-top:8px">Investimentos + carro − consignados. Contas, reserva e cartão entram só no total de hoje.</p></section>`;
+        <p class="cap" style="font-size:13px;margin-top:8px">Investimentos + carro − consignados. Saldo em conta, reserva e cartão entram só no total de hoje.</p></section>`;
     }
     const F = D.patrimonio || [];
     if (F.length > 1) h += `<h2>Total no fim de cada mês</h2><div class="list">${[...F].reverse().map((f) => { const v = f.contas + f.reserva + f.investido + (f.carro || 0) - f.dividas - f.cartao; return `<div class="row"><div class="grow"><p class="t">${esc(mesLongo(f.mes))}</p></div><div class="val num b ${cor(v)}">${sinal(v)}</div></div>`; }).join('')}</div>`;
@@ -68,7 +68,7 @@ export function criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes
         ${I.map((x) => `<div class="row cat"><span class="ico" style="background:${x.c}">${svg(x.i)}</span><div class="grow"><p class="t">${esc(x.n)}</p>${x.s ? `<p class="d">${esc(x.s)}</p>` : ''}</div><div class="val"><p class="num cat-v">${brl0(x.v)}</p><p class="d num">${pct(x.v / tot)}</p></div></div>`).join('')}</section>`;
     };
     h += `<div class="cols2">${grupo('Tenho', tem, 't-ok', [...inv.map((m) => ({ n: 'Investimentos', v: m.saldo, i: 'analise', c: '#10a37a' })), { n: carro ? D.carro.nome.replace(/ \d{4}$/, '') : '', s: carro ? `FIPE ${mesNome(D.carro.ref)}` : '', v: carro, i: 'carro', c: '#3b82f6' },
-      { n: 'Contas', v: r.saldoContas, i: 'banco', c: '#e59a1c' }, { n: 'Reserva', v: r.reservaEmergencia, i: 'escudo', c: '#7c5ce8' }])}
+      { n: 'Saldo em conta', s: (D.contas || []).map((x) => x.banco).join(' e '), v: r.saldoContas, i: 'banco', c: '#e59a1c' }, { n: 'Reserva', s: 'emergência', v: r.reservaEmergencia, i: 'escudo', c: '#7c5ce8' }])}
       ${grupo('Devo', deve, 't-ex', [...div.map((m, i) => ({ n: m.nome.replace(/^Quitar [ao] /, 'Consignado ').replace(/ \(.*\)$/, ''), s: m.estimado ? 'estimado' : '', v: m.saldo, i: 'nota', c: ['#e5487f', '#dc2f52', '#ea7a2f'][i] || '#7b8698' })), { n: 'Cartão', s: 'com as parcelas', v: cartao, i: 'card', c: '#ea7a2f' }])}</div>`;
     return h;
   }
