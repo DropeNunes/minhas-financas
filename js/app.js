@@ -145,16 +145,15 @@ function telaAgenda() {
   return header('Calendário', syncTxt(), true) + AN.calendario(D, calMes, calDia);
 }
 
-// Compara a categoria com o mês anterior, sempre até o mesmo dia do mês.
-const ate = (itens, d) => -(itens || []).filter((i) => +i.data.slice(8, 10) <= d).reduce((s, i) => s + i.valor, 0);
-function variacao(b) {
-  const g = D.gastos, ant = D.gastosAnterior?.baldes.find((x) => x.balde === b.balde), a = ant ? ate(ant.itens, g.diaRef) : 0;
-  if (a < 1) return '';
-  const v = Math.round((b.real / a - 1) * 100);
-  return v ? `<span class="var ${v > 0 ? 'up' : 'down'}" aria-label="${Math.abs(v)}% ${v > 0 ? 'a mais' : 'a menos'} que no mesmo período do mês anterior">${v > 0 ? '↑' : '↓'}${Math.min(Math.abs(v), 999)}%</span>` : '';
+// De onde vem o gasto: parcelas, compras à vista no cartão, e Pix, débito e contas. As mesmas cores no topo e em cada categoria.
+const COR = { parc: 'var(--blue)', cart: 'var(--teal)', conta: 'var(--orange)', prev: 'var(--label3)', volta: 'var(--gray)' };
+const origem = (I) => I.reduce((o, i) => { o[i.parcela ? 'parc' : i.cartao ? 'cart' : 'conta'] -= i.valor; return o; }, { parc: 0, cart: 0, conta: 0 });
+function barraCat(b) { // passou da meta: a barra enche e o risco mostra onde ela estava
+  const o = origem(b.itens || []), pos = ['parc', 'cart', 'conta'].map((n) => [n, Math.max(o[n], 0)]), soma = pos.reduce((s, x) => s + x[1], 0) || 1, esc_ = Math.max(b.real, b.meta || 0) || 1;
+  return `<div class="bar seg3">${pos.filter((x) => x[1]).map(([n, v]) => `<i style="width:${v / soma * Math.max(b.real, 0) / esc_ * 100}%;background:${COR[n]}"></i>`).join('')}${b.meta && b.real > b.meta ? `<b style="left:calc(${b.meta / esc_ * 100}% - 1px)"></b>` : ''}</div>`;
 }
-const linhaCat = (b, compara) => `<button class="row tap cat" data-balde="${esc(b.balde)}">${catIco(b.balde)}<div class="grow"><div class="cat-l"><p class="t">${esc(b.balde)}</p><p class="cat-v num">${brl0(b.real)}</p>${compara ? variacao(b) : ''}</div>
-  <div class="cat-l">${b.meta == null ? '<span class="grow"></span>' : bar(b.meta ? b.real / b.meta : (b.real ? 1 : 0), { thin: true, fill: `c-${st(b.status)}` })}<p class="d ${b.status === 'estourou' ? 't-ex' : ''}">${b.meta == null ? 'sem meta' : `de ${brl0(b.meta)}`}</p></div>${abatido(b) ? `<p class="d">${brl0(b.real + abatido(b))} − ${brl0(abatido(b))} recebidos</p>` : ''}</div></button>`;
+const linhaCat = (b) => `<button class="row tap cat" data-balde="${esc(b.balde)}">${catIco(b.balde)}<div class="grow"><div class="cat-l"><p class="t">${esc(b.balde)}</p><p class="cat-v num ${b.status === 'estourou' ? 't-ex' : ''}">${brl0(b.real)}</p></div>
+  ${barraCat(b)}<p class="d">${b.meta == null ? 'sem meta' : b.real > b.meta ? `passou ${brl0(b.real - b.meta)} da meta de ${brl0(b.meta)}` : `livre ${brl0(b.meta - b.real)} de ${brl0(b.meta)}`}</p></div></button>`;
 
 // ---------- início: só gráficos; cada cartão leva à tela com os detalhes ----------
 const arco = (cx, cy, r, a0, a1) => { const p = (a) => `${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`; return `M${p(a0)}A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}`; };
@@ -227,76 +226,53 @@ const abatido = (b) => (b.itens || []).filter((i) => i.abate).reduce((s, i) => s
 
 // Lançamento: vira botão quando dá para trocar a categoria.
 function linhaItem(i, sub = '') {
+  sub ||= i.prev ? 'ainda vai sair' : i.parcela ? `parcela ${i.parcela}` : i.cartao ? 'cartão' : '';
   const edita = i.id && acharItem(D, i.id);
   const corpo = `<div class="grow"><p class="t">${esc(i.desc)}</p><p class="d">${dia(i.data)}${sub ? ' · ' + esc(sub) : ''}</p></div><div class="val num${i.valor > 0 ? ' pos' : ''}">${brl(-i.valor)}</div>`;
   return edita ? `<button class="row tap" data-item="${esc(i.id)}">${corpo}<span class="chev">›</span></button>` : `<div class="row">${corpo}</div>`;
 }
 
-let gastoMes = 'atual'; // 'atual', 'prox' (mês que vem), 'fut' ou um mês fechado (AAAA-MM)
+let gastoMes = 'atual'; // 'atual', 'fut' ou outro mês (AAAA-MM)
 const gastosDe = () => mesesDe(D).find((g) => g.mes === gastoMes) || D.gastos;
-// Um mês por linha, pela data em que o dinheiro sai da conta; a conta do mês abre com um toque.
+// Dois meses à frente em diante: uma coluna por mês com tudo que sai, contra a linha do salário.
 function gastosFuturos(f) {
-  const sinal = (v) => `${v < 0 ? '−' : '+'}${brl0(Math.abs(v))}`, cor = (v) => (v < 0 ? 't-ex' : 't-ok');
-  const c = f.caixa, M = c.meses.filter((m) => m.mes >= somaMes(D.gastos.mes, 2)), neg = M.find((m) => m.fim < 0), fim = M.find((m) => m.fim < -f.reserva);
-  const linha = (k, v, cl) => `<span>${esc(k)}</span><span${cl ? ` class="${cl}"` : ''}>${v}</span>`;
-  let h = `<section class="card"><p class="lbl">Se nada mudar, o dinheiro da conta${neg ? ` ${neg === M[0] && neg.comeco < 0 ? 'já falta em' : 'acaba em'}` : ''}</p><p class="big round">${neg ? esc(mesSo(neg.mes)) : 'não acaba'}</p>
-    <p class="cap">${esc(mesSo(M[0].mes))[0].toUpperCase() + esc(mesSo(M[0].mes)).slice(1)} começa com ${sinal(M[0].comeco)} na conta. A reserva de ${brl0(f.reserva)} fica à parte${!neg ? '' : fim ? ` e não cobre a falta a partir de ${esc(mesSo(fim.mes))}` : ' e cobre a falta'}.</p></section>`;
-  // Saldo anterior + salário − gastos = o que sobra, que é o saldo inicial do mês seguinte. `partes` detalha o que sai fora do cartão.
-  const gastos = (m) => [['Cartão: parcelas e compras já feitas', m.fatura - m.faturaEstimada], ['Cartão: compras previstas', m.faturaEstimada], ...(m.partes ? [['Gastos fixos', m.partes.fixos], ['Conta de energia', m.partes.energia], [(f.eventuais || []).filter((e) => e.mes === m.mes).map((e) => e.nome).join(', ') || 'Contas avulsas', m.partes.eventual], ['Pix e débito', m.partes.pix]] : [['Pix, débito e contas', m.conta]])];
-  h += `<h2>Quanto sobra na conta em cada mês</h2><div class="list">${M.map((m, i) => abre(`fut-${i}`, '', { t: mesSo(m.mes) + (m.mes.slice(0, 4) === M[0].mes.slice(0, 4) ? '' : ` de ${m.mes.slice(0, 4)}`), v: sinal(m.fim), cor: `b ${cor(m.fim)}` },
-    `<div class="kv in">${linha(m.mes === c.mesAtual ? 'Saldo hoje' : `Saldo no fim de ${mesSo(somaMes(m.mes, -1))}`, sinal(m.comeco))}${linha(`Salário${f.meses.some((x) => x.mes === m.mes && x.holerite) ? '' : ' (estimado)'}`, sinal(m.salario))}
-    ${gastos(m).filter(([, v]) => v).map(([k, v]) => linha(k, sinal(-v))).join('')}<hr>${linha(m.fim < 0 ? 'Falta na conta' : 'Sobra na conta', sinal(m.fim), cor(m.fim))}</div>`)).join('')}</div>
-    <p class="note" style="margin-bottom:12px">Cada gasto entra uma vez só. As parcelas do cartão estão incluídas, e academia e assinaturas pagas no cartão já estão na fatura.</p>`;
-  h += abre('custo', 'list', { t: 'Custo de vida previsto', v: `${brl0(f.custo.total)}/mês` }, f.custo.itens.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p></div><div class="val num">${brl0(i.valor)}</div></div>`).join(''));
-  h += abre('fut-calculo', 'list', { t: 'Como é calculado' }, `<p class="note">O dinheiro conta na data em que sai da conta. Compra no cartão até o dia ${c.fechamento} entra na fatura do mês seguinte; depois disso, na outra. O que sobra num mês é o saldo inicial do seguinte, e a fatura seguinte sai dali e do próximo salário.</p>
-    <p class="note">Custo de vida: contas fixas pelo valor atual, energia pela média das 6 últimas contas e o resto pela média de ${esc(mesNome(f.base[0]))} a ${esc(mesNome(f.base[f.base.length - 1]))}, sem os gastos atípicos${f.foraDaMedia?.length ? ` e sem ${esc(f.foraDaMedia.map(mesNome).join(', '))}, mês de viagem` : ''}. Pelo histórico, ${brl0(c.cartaoMes)} vão no cartão e ${brl0(f.custo.total - c.cartaoMes)} em Pix, débito e boleto.</p>${f.nota ? `<p class="note">${txt(f.nota)}</p>` : ''}`);
-  return h;
-}
-
-// Mês que vem: a fatura inteira, com as parcelas, mais as contas de casa e o que ainda deve ser gasto, por categoria.
-function gastosProximo(p) {
-  const cx = D.futuros?.caixa?.meses.find((m) => m.mes === p.mes), G = {};
-  const por = (n, x) => (G[n] ||= []).push(x);
-  for (const i of p.itens) { const a = acharItem(D, i.id), d = a && destino(D, AJ, a).balde; por(d === ENTRADAS ? 'A receber de volta' : d || i.cat, { nome: i.desc, sub: i.parcela ? `parcela ${i.parcela}` : `cartão · ${dia(i.data)}`, valor: -i.valor }); }
-  for (const x of p.contas) por(x.balde, { nome: x.nome, sub: x.paga ? 'já paga' : x.vence ? `vence ${dia(x.vence)}` : 'conta fixa', valor: x.valor });
-  const L = Object.entries(G).map(([n, I]) => ({ n, I: I.sort((a, b) => b.valor - a.valor), v: I.reduce((s, x) => s + x.valor, 0) })).sort((a, b) => b.v - a.v);
-  const certo = L.reduce((s, x) => s + x.v, 0), fixas = p.contas.reduce((s, x) => s + x.valor, 0), prev = cx ? Math.max(cx.faturaEstimada + cx.partes.pix, 0) : 0, total = certo + prev, max = Math.max(...L.map((x) => x.v), prev, 1);
-  const P = [['Parcelas do cartão', p.parcelado, 'var(--blue)'], ['Compras no cartão', p.fatura - p.parcelado, 'var(--teal)'], ['Contas de casa', fixas, 'var(--orange)'], ['Ainda previsto', prev, 'var(--label3)']].filter((x) => x[1] > 0);
-  const cat = (n, v, sub, corpo, cor) => `<details class="mais" data-abre="prox-${esc(n)}"${abertos.has(`prox-${n}`) ? ' open' : ''}><summary class="row tap cat">${cor ? `<span class="ico" style="background:${cor}">${svg('repetir')}</span>` : catIco(n)}<div class="grow"><div class="cat-l"><p class="t">${esc(n)}</p><p class="cat-v num">${brl0(v)}</p></div>${bar(v / max, { thin: true, color: cor || corCat(n) })}<p class="d">${sub}</p></div><span class="chev" aria-hidden="true">›</span></summary>${corpo}</details>`;
-  return `<section class="card"><p class="lbl">Deve sair em ${esc(mesSo(p.mes))}</p><p class="big">${brl0(total)}</p>
-    <div class="pilha">${P.map(([, v, c]) => `<i style="flex:${v};background:${c}"></i>`).join('')}</div>
-    <div class="kv">${P.map(([n, v, c]) => `<span><i class="qd" style="background:${c}"></i>${n}</span><span>${brl0(v)}</span>`).join('')}${cx ? `<hr><span>Salário${D.previsao?.mes === p.mes ? '' : ' (estimado)'}</span><span class="t-ok">${brl0(cx.salario)}</span><span>${cx.salario < total ? 'Falta' : 'Sobra'}</span><span class="${cx.salario < total ? 't-ex' : 't-ok'}">${brl0(Math.abs(cx.salario - total))}</span>` : ''}</div></section>
-    <div class="list">${L.map((x) => cat(x.n, x.v, `${x.I.length} ${x.I.length === 1 ? 'item' : 'itens'}`, x.I.map((i) => `<div class="row"><div class="grow"><p class="t">${esc(i.nome)}</p><p class="d">${esc(i.sub)}</p></div><div class="val num">${brl(i.valor)}</div></div>`).join(''))).join('')}
-    ${prev ? cat('Ainda previsto', prev, 'pela média dos últimos meses', `<div class="kv in"><span>Pix e débito</span><span>${brl0(cx.partes.pix)}</span><span>Compras até o cartão fechar</span><span>${brl0(cx.faturaEstimada)}</span></div>`, 'var(--gray)') : ''}</div>
-    <p class="note">Conta o que sai da conta em ${esc(mesSo(p.mes))}: a fatura traz compras feitas em ${esc(mesSo(D.gastos.mes))}, que também aparecem naquele mês pela data da compra.</p>`;
+  const M = f.caixa.meses.filter((m) => m.mes >= somaMes(D.gastos.mes, 2));
+  if (!M.length) return '<p class="empty">Sem previsão ainda.</p>';
+  const nome = (m) => mesSo(m.mes), media = M.reduce((s, m) => s + m.resultado, 0) / M.length, zera = M.find((m) => m.fim < 0), semRes = M.find((m) => m.fim < -f.reserva);
+  const evs = (m) => (f.eventuais || []).filter((e) => e.mes === m.mes).map((e) => e.nome).join(', ') || 'Contas avulsas';
+  const P = (m) => [['Já comprado no cartão', m.fatura - m.faturaEstimada, COR.parc], ['Compras novas no cartão', m.faturaEstimada, COR.cart], ['Contas de casa', m.partes.fixos + m.partes.energia, COR.conta], ['Pix e débito', m.partes.pix, COR.prev], [evs(m), m.partes.eventual || 0, '#b04fd6']].filter((x) => x[1] > .5);
+  const sai = (m) => m.fatura + m.conta, max = Math.max(...M.map((m) => Math.max(sai(m), m.salario))) * 1.08, W = 340, H = 190, B = 34, alt = H - B - 14, L = W / M.length, larg = Math.min(L * .62, 40);
+  const leg = new Map(M.flatMap((m) => P(m).map((x) => [x[2], x[0]]))), ySal = 14 + alt - M[0].salario / max * alt;
+  return `<section class="card"><p class="lbl">Média de ${esc(nome(M[0]))} a ${esc(nome(M[M.length - 1]))}</p><p class="big ${media < 0 ? 't-ex' : 't-ok'}">${brl0(Math.abs(media))}<small>${media < 0 ? 'faltam' : 'sobram'} por mês</small></p>
+    <svg class="graf pil" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gastos previstos por mês, comparados com o salário">
+    ${M.map((m, i) => { let y = 14 + alt; const x = L * i + (L - larg) / 2; return P(m).map(([, v, c]) => { const h = v / max * alt; y -= h; return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${larg.toFixed(1)}" height="${Math.max(h - 1, .5).toFixed(1)}" style="fill:${c}" rx="1.5"/>`; }).join('') + `<text x="${x + larg / 2}" y="${H - 19}" text-anchor="middle">${esc(mesNome(m.mes).slice(0, 3))}</text><text x="${x + larg / 2}" y="${H - 5}" text-anchor="middle" class="${m.resultado < 0 ? 'neg' : 'mais_'}">${m.resultado < 0 ? '−' : '+'}${k(Math.abs(m.resultado))}</text>`; }).join('')}
+    <line x1="0" x2="${W}" y1="${ySal}" y2="${ySal}" class="sal"/></svg>
+    <p class="leg"><span><i class="ls"></i>Salário ${brl0(M[0].salario)}</span>${[...leg].map(([c, n]) => `<span><i class="qd" style="background:${c}"></i>${esc(n)}</span>`).join('')}</p></section>
+    ${zera ? `<section class="faixa av">${svg('alerta')}<div><p>Se nada mudar, o saldo da conta acaba em <b>${esc(nome(zera))}</b>${semRes ? ` e a reserva de ${brl0(f.reserva)}, em <b>${esc(nome(semRes))}</b>` : ''}.</p></div></section>` : ''}
+    <h2>Mês a mês</h2><div class="list">${M.map((m) => abre(`fut-${m.mes}`, '', { t: nome(m)[0].toUpperCase() + nome(m).slice(1), v: `${m.resultado < 0 ? 'faltam' : 'sobram'} ${brl0(Math.abs(m.resultado))}`, cor: `b ${m.resultado < 0 ? 't-ex' : 't-ok'}` },
+      `<div class="kv in"><span>Salário</span><span class="t-ok">+${brl0(m.salario)}</span>${P(m).map(([n, v, c]) => `<span><i class="qd" style="background:${c}"></i>${esc(n)}</span><span>−${brl0(v)}</span>`).join('')}<hr><span>${m.resultado < 0 ? 'Falta' : 'Sobra'}</span><span class="${m.resultado < 0 ? 't-ex' : 't-ok'}">${brl0(Math.abs(m.resultado))}</span></div>`)).join('')}</div>
+    ${abre('fut-calculo', 'list', { t: 'De onde vem a previsão' }, `<p class="note">O que você já comprou no cartão tem valor certo. O resto é a média dos últimos meses, sem os gastos atípicos${f.foraDaMedia?.length ? ` e sem ${esc(f.foraDaMedia.map(mesNome).join(', '))}, mês de viagem` : ''}.</p><div class="kv in">${f.custo.itens.map((i) => `<span>${esc(i.nome)}</span><span>${brl0(i.valor)}</span>`).join('')}<hr><span>Custo de vida por mês</span><span>${brl0(f.custo.total)}</span></div>${f.nota ? `<p class="note">${txt(f.nota)}</p>` : ''}`)}`;
 }
 
 function telaGastos() {
-  const temFut = D.futuros && D.futuros.caixa, fut = gastoMes === 'fut' && temFut, prox = gastoMes === 'prox' && D.proximo;
-  const g = gastosDe();
-  let h = header('Gastos', syncTxt());
+  const temFut = D.futuros && D.futuros.caixa, fut = gastoMes === 'fut' && temFut, g = gastosDe(), hoje = D.gastos.mes;
   const aba = (id, nome, on) => `<button data-mes="${id}" aria-pressed="${on}">${esc(nome)}</button>`;
-  h += `<div class="seg" role="group">${mesesDe(D).map((x) => aba(x === D.gastos ? 'atual' : x.mes, mesNome(x.mes), !fut && !prox && x === g)).join('')}${D.proximo ? aba('prox', mesNome(D.proximo.mes), !!prox) : ''}${temFut ? aba('fut', 'Futuros', !!fut) : ''}</div>`;
-  if (prox) return h + gastosProximo(D.proximo);
+  let h = header('Gastos', syncTxt()) + `<div class="seg" role="group">${mesesDe(D).map((x) => aba(x === D.gastos ? 'atual' : x.mes, mesNome(x.mes), !fut && x === g)).join('')}${temFut ? aba('fut', 'Futuros', !!fut) : ''}</div>`;
   if (fut) return h + gastosFuturos(D.futuros);
-  const s = g.total > g.meta ? 'ex' : g.total > g.meta * .8 ? 'at' : 'ok';
-  h += `<section class="card"><p class="lbl">Total variável</p><p class="big round">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>${bar(g.total / g.meta, { fill: `c-${s}` })}
-    <p class="cap" style="margin-top:8px">${g.total > g.meta ? `Passou ${brl0(g.total - g.meta)} da meta` : `Livre: ${brl0(g.meta - g.total)}`}${g.projecao ? ` · projeção ${brl0(g.projecao)}` : ''}</p></section>`;
-  h += `<div class="list">${[...g.baldes].sort((x, y) => y.real - x.real).map((b) => linhaCat(b, g === D.gastos)).join('')}</div>`;
-  const recebido = (g.entradas || []).filter((i) => i.valor > 0), aReceber = (g.entradas || []).filter((i) => i.valor <= 0); // compra que outros vão reembolsar
-  if (recebido.length) h += `<h2>Dinheiro recebido</h2><div class="list">${recebido.map((i) => linhaItem(i)).join('')}</div><p class="note">Não entra na conta dos gastos. Toque para abater de uma categoria.</p>`;
-  if (aReceber.length) h += `<h2>Compras a receber de volta</h2><div class="list">${aReceber.map((i) => linhaItem(i)).join('')}</div><p class="note">Não entram na conta dos gastos. Toque para mover para uma categoria.</p>`;
+  const recebido = (g.entradas || []).filter((i) => i.valor > 0), aReceber = (g.entradas || []).filter((i) => i.valor <= 0), volta = -aReceber.reduce((s, i) => s + i.valor, 0); // compra que outros vão reembolsar
+  const o = origem(g.baldes.flatMap((b) => b.itens || [])), resto = g.resto || 0, sai = g.total + volta + resto;
+  const P = [['Parcelas do cartão', o.parc, COR.parc], ['Compras no cartão', o.cart, COR.cart], ['Pix, débito e contas', o.conta, COR.conta], ['A receber de volta', volta, COR.volta], ['Ainda previsto', resto, COR.prev]].filter((x) => x[1] > .5);
+  const cx = temFut && D.futuros.caixa.meses.find((m) => m.mes === g.mes), fl = (D.fluxo || []).find((m) => m.mes === g.mes), entra = g.mes > hoje ? cx?.salario : fl ? fl.salario + fl.extra + fl.outras : 0;
+  h += `<section class="card"><p class="lbl">${g.mes > hoje ? 'Já comprometido em' : 'Gastos de'} ${esc(mesSo(g.mes))}</p><p class="big ${g.total > g.meta ? 't-ex' : ''}">${brl0(g.total)}<small>de ${brl0(g.meta)}</small></p>
+    <div class="pilha">${P.map(([, v, c]) => `<i style="flex:${v};background:${c}"></i>`).join('')}</div>
+    <div class="kv">${P.map(([n, v, c]) => `<span><i class="qd" style="background:${c}"></i>${n}</span><span>${brl0(v)}</span>`).join('')}<hr><span>Total que sai</span><span>${brl0(sai)}</span>
+    ${entra ? `<span>${g.mes > hoje ? 'Salário' : 'Entrou'}</span><span class="t-ok">${brl0(entra)}</span><span>${entra < sai ? 'Falta' : 'Sobra'}</span><span class="${entra < sai ? 't-ex' : 't-ok'}">${brl0(Math.abs(entra - sai))}</span>` : ''}</div></section>`;
+  h += `<div class="list">${[...g.baldes].filter((b) => b.real || b.meta).sort((x, y) => y.real - x.real).map(linhaCat).join('')}</div>`;
+  if (recebido.length) h += `<h2>Dinheiro recebido</h2><div class="list">${recebido.map((i) => linhaItem(i)).join('')}</div><p class="note">Toque para abater de uma categoria.</p>`;
+  if (aReceber.length) h += `<h2>Compras a receber de volta</h2><div class="list">${aReceber.map((i) => linhaItem(i)).join('')}</div><p class="note">Fora das metas. Toque para mover para uma categoria.</p>`;
   if (g.parcelamentosNovos?.length) h += `<h2>Parcelamentos novos no mês</h2><div class="list">${g.parcelamentosNovos.map((p) => `<div class="row"><div class="grow"><p class="t">${esc(p.desc)}</p><p class="d">${dia(p.data)} · ${p.n}×</p></div><div class="val num">${brl(p.parcela)}</div></div>`).join('')}</div>`;
   if (g.naoIdentificados?.length) h += `<h2>Sem categoria</h2><div class="list">${g.naoIdentificados.map((p) => linhaItem(p)).join('')}</div><p class="note">Toque para escolher a categoria.</p>`;
-  if (g !== D.gastos) return h; // os fixos mostram a situação do mês atual
-  // Conta que vence no mês que vem não é gasto deste mês: aparece na aba do mês seguinte.
-  const rec = D.recorrentes.itens, vemDepois = (x) => x.vence && x.vence.slice(0, 7) > g.mes, doMes = rec.filter((x) => x.esteMes || !vemDepois(x));
-  const fixo = (x, status, cor, quando) => `<div class="row"><div class="grow"><p class="t">${esc(x.nome)}</p><p class="d">${esc(x.tipo)} · ${quando}</p></div>
-    <div class="val"><p class="num">${brl(x.valor)}</p><p class="d" style="color:${cor}">${status}</p></div></div>`;
-  const soma = (L) => brl0(L.reduce((s, x) => s + x.valor, 0));
-  h += abre('fixos', 'list', { t: `Gastos fixos de ${mesSo(g.mes)}`, v: soma(doMes) }, doMes.map((x) => fixo(x, x.esteMes ? 'cobrado' : 'a cobrar', x.esteMes ? 'var(--green)' : 'var(--label2)',
-    `${x.ultimo ? `último ${dia(x.ultimo.data)}` : 'sem cobrança recente'}${x.vence && !x.esteMes ? ` · vence ${dia(x.vence)}` : ''}`)).join(''));
-  return h;
+  return h + `<p class="note">Cada mês soma a fatura que vence nele, com as parcelas, mais Pix, débito e contas. Compra nova no cartão entra no mês da fatura.</p>`;
 }
 
 function telaCartao() {
@@ -346,7 +322,7 @@ function detalheBalde(nome) {
   if (!b) return sheet.close();
   baldeAberto = nome;
   const itens = b.itens || [], a = abatido(b);
-  const topo = `<p class="big round" style="font-size:32px">${brl(b.real)}${b.meta == null ? '' : `<small>de ${brl0(b.meta)}</small>`}</p>${b.meta == null ? '<p class="cap">sem meta definida</p>' : bar(b.meta ? b.real / b.meta : 1, { fill: `c-${st(b.status)}` })}
+  const topo = `<p class="big round" style="font-size:32px">${brl(b.real)}${b.meta == null ? '' : `<small>de ${brl0(b.meta)}</small>`}</p>${b.meta == null ? '<p class="cap">sem meta definida</p>' : barraCat(b)}
     ${a ? `<div class="kv"><span>Total pago</span><span>${brl(b.real + a)}</span><span>Recebido de volta</span><span style="color:var(--green)">−${brl(a)}</span></div>` : ''}`;
   abrirSheet(nome, `<section class="card"><p class="lbl">${esc(mesLongo(g.mes))}</p>${topo}</section>
     ${itens.length ? `<div class="list">${itens.map((i) => linhaItem(i)).join('')}</div><p class="note">Toque num lançamento para trocar a categoria.</p>` : '<p class="empty">Nenhum lançamento.</p>'}`);

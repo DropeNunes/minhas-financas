@@ -6,7 +6,7 @@ const r2 = (v) => Math.round(v * 100) / 100 + 0; // + 0 evita "-0"
 const soma = (L) => r2(-L.reduce((s, i) => s + i.valor, 0));
 
 export const itensDoMes = (g) => [...g.baldes.flatMap((b) => b.itens || []), ...(g.entradas || [])].filter((i) => i.id && i.auto);
-export const mesesDe = (D) => [...(D.gastosMeses || []), D.gastosAnterior, D.gastos]; // do mais antigo ao atual
+export const mesesDe = (D) => [...(D.gastosMeses || []), D.gastosAnterior, D.gastos, D.proximo].filter((g) => g?.baldes); // do mais antigo ao mês que vem
 export const acharItem = (D, id) => mesesDe(D).flatMap(itensDoMes).find((i) => i.id === id);
 export const destinos = (D) => D.gastos.baldes.map((b) => b.balde);
 
@@ -30,17 +30,16 @@ export function aplicar(D, aj) {
     }
     const ord = (L) => L.sort((a, b) => b.data.localeCompare(a.data));
     for (const b of g.baldes) {
-      b.itens = ord(grupos[b.balde] || []); b.real = soma(b.itens);
+      b.itens = ord([...(grupos[b.balde] || []), ...(b.itens || []).filter((i) => i.prev)]); b.real = soma(b.itens);
       const p = b.meta ? b.real / b.meta : (b.real > 0 ? 1 : 0);
       b.pct = Math.round(p * 1000) / 1000; b.status = b.meta == null ? 'semmeta' : p > 1 ? 'estourou' : p >= .8 ? 'atencao' : 'ok';
     }
     g.entradas = ord(grupos[ENTRADAS] || []);
     g.total = r2(g.baldes.reduce((s, b) => s + b.real, 0));
     g.naoIdentificados = semCat;
+    g.projecao = r2(g.total + (g.resto || 0));
   }
   const g = D.gastos;
-  const lin = g.baldes.filter((b) => g.lineares.includes(b.balde)).reduce((s, b) => s + soma(b.itens.filter((i) => !i.avulso)), 0); // seguro e IPVA não se repetem no resto do mês
-  g.projecao = r2(g.total + (g.diaRef < g.diasMes ? lin / g.diaRef * (g.diasMes - g.diaRef) : 0));
   D.resumo.gastoMes = g.total; D.resumo.projecaoMes = g.projecao;
   for (const i of D.cartao.aberta.itens) if (onde[i.id]) i.balde = onde[i.id];
   const outros = D.alertas.filter((a) => !a.tipo), novos = [];
