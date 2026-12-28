@@ -1,5 +1,5 @@
 // Mudou algum arquivo desta pasta ou o ../css/app.css? Aumente o número do CACHE para o iPhone baixar a versão nova.
-const CACHE = 'gastos-casa-v1';
+const CACHE = 'gastos-casa-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'casa.js', '../css/app.css', '../icons/apple-touch-icon.png', '../icons/icon-192.png', '../icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
