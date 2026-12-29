@@ -68,7 +68,7 @@ export function criarAnalise({ esc, brl, brl0, mesNome, mesSo, mesLongo, somaMes
         ${I.map((x) => `<div class="row cat"><span class="ico" style="background:${x.c}">${svg(x.i)}</span><div class="grow"><p class="t">${esc(x.n)}</p>${x.s ? `<p class="d">${esc(x.s)}</p>` : ''}</div><div class="val"><p class="num cat-v">${brl0(x.v)}</p><p class="d num">${pct(x.v / tot)}</p></div></div>`).join('')}</section>`;
     };
     h += `<div class="cols2">${grupo('Tenho', tem, 't-ok', [...inv.map((m) => ({ n: 'Investimentos', v: m.saldo, i: 'analise', c: '#10a37a' })), { n: carro ? D.carro.nome.replace(/ \d{4}$/, '') : '', s: carro ? `FIPE ${mesNome(D.carro.ref)}` : '', v: carro, i: 'carro', c: '#3b82f6' },
-      { n: 'Saldo em conta', s: (D.contas || []).map((x) => x.banco).join(' e '), v: r.saldoContas, i: 'banco', c: '#e59a1c' }, { n: 'Reserva', s: 'emergência', v: r.reservaEmergencia, i: 'escudo', c: '#7c5ce8' }])}
+      { n: 'Saldo em conta', s: (D.contas || []).map((x) => x.banco).join(' e '), v: r.saldoContas, i: 'banco', c: '#e59a1c' }, { n: 'Reserva', s: 'emergência', v: r.reservaEmergencia - (r.caixinhaTurbo || 0), i: 'escudo', c: '#7c5ce8' }, { n: 'Caixinha turbo', s: 'para os próximos meses', v: r.caixinhaTurbo || 0, i: 'escudo', c: '#0ea5b7' }])}
       ${grupo('Devo', deve, 't-ex', [...div.map((m, i) => ({ n: m.nome.replace(/^Quitar [ao] /, 'Consignado ').replace(/ \(.*\)$/, ''), s: m.estimado ? 'estimado' : '', v: m.saldo, i: 'nota', c: ['#e5487f', '#dc2f52', '#ea7a2f'][i] || '#7b8698' })), { n: 'Cartão', s: 'com as parcelas', v: cartao, i: 'card', c: '#ea7a2f' }])}</div>`;
     return h;
   }
