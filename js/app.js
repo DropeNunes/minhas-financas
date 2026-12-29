@@ -225,7 +225,7 @@ function telaMetas() {
         <span>Para quitar até ${esc(mesNome(m.prazo))}</span><span>${brl(m.prestacaoNecessaria)}/mês</span>
         <span>Só com a parcela</span><span>${esc(mesNome(m.quitacaoSoParcela))}</span>
         <span>Juros</span><span>${String(m.taxa_am).replace('.', ',')}% a.m.</span>
-        <span>Saldo de ${dia(m.data)}/${(m.data || '').slice(2, 4)}</span><span>${esc(m.fonte)}</span></div>${nota}`);
+        ${m.id === 'bb' ? '' : `<span>Saldo de ${dia(m.data)}/${(m.data || '').slice(2, 4)}</span><span>${esc(m.fonte)}</span>`}</div>${nota}`);
     } else {
       const ok = m.faltaNoPrazo <= 0;
       h += `<p class="big round">${brl0(m.saldo)}<small>de ${brl0(m.alvo)}</small></p>${bar(m.progresso, { color: cor })}
