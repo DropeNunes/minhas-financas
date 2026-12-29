@@ -227,19 +227,20 @@ function telaMetas() {
         <span>Juros</span><span>${String(m.taxa_am).replace('.', ',')}% a.m.</span>
         ${m.id === 'bb' ? '' : `<span>Saldo de ${dia(m.data)}/${(m.data || '').slice(2, 4)}</span><span>${esc(m.fonte)}</span>`}</div>${nota}`);
     } else {
-      const ok = m.faltaNoPrazo <= 0;
+      const ok = m.faltaNoPrazo <= 0, pc = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
       h += `<p class="big round">${brl0(m.saldo)}<small>de ${brl0(m.alvo)}</small></p>${bar(m.progresso, { color: cor })}
-        <p class="cap" style="margin-top:8px">${ok ? 'Só rendendo já chega lá no prazo.' : `Aplicar <b style="color:${cor}">${brl0(m.aporteMensal)}/mês</b> para chegar lá até ${esc(mesNome(m.prazo))}.`}</p>`;
+        <p class="cap" style="margin-top:8px">${ok ? 'Só rendendo já chega lá no prazo.' : `Investir <b style="color:${cor}">${brl0(m.aporteMensal)}/mês</b> para chegar lá até ${esc(mesNome(m.prazo))}.`}</p>`;
       h += abre(`meta-${m.id}`, '', { link: 'Detalhes e RDBs' }, `<div class="kv"><span>Líquido de IR hoje</span><span>${brl0(m.liquido)}</span>
         <span>Em ${esc(mesNome(m.prazo))}, só rendendo</span><span>${brl0(m.projecaoPrazo)}</span>
         <span>Falta no prazo</span><span>${ok ? '—' : brl0(m.faltaNoPrazo)}</span>
-        <span>CDI usado</span><span>${String(m.cdi).replace('.', ',')}% a.a.</span></div>
-        <h2 style="margin:20px 0 6px">RDBs (travados até o vencimento)</h2><div class="list" style="background:var(--fill2);margin:0">
-        ${m.rdbs.map((r) => `<div class="row"><div class="grow"><p class="t">${esc(r.nome)} · ${String(r.pct).replace('.', ',')}% CDI</p><p class="d">vence ${esc(r.vence ? dia(r.vence) + '/' + r.vence.slice(2, 4) : '—')}</p></div><div class="val num">${brl(r.bruto)}</div></div>`).join('')}</div>${nota}`);
+        <span>CDI hoje</span><span>${pc(m.cdi)}% a.a.</span>
+        ${m.cdiFuturo ? `<span>CDI futuro (média até ${esc(mesNome(m.cdiFuturo.ate))})</span><span>${pc(m.cdiFuturo.taxa)}% a.a.</span>` : ''}</div>
+        <h2 style="margin:20px 0 6px">RDBs${m.rdbs[0]?.noVencimento ? ': líquido no vencimento' : ''}</h2><div class="list" style="background:var(--fill2);margin:0">
+        ${m.rdbs.map((r) => `<div class="row"><div class="grow"><p class="t">${esc(r.nome)} · ${String(r.pct).replace('.', ',')}% CDI</p><p class="d">vence ${esc(r.vence ? dia(r.vence) + '/' + r.vence.slice(2, 4) : '—')}</p></div><div class="val num">${r.noVencimento ? `<p>${brl(r.noVencimento)}</p><p class="d">hoje ${brl(r.bruto)}</p>` : brl(r.bruto)}</div></div>`).join('')}</div>${nota}`);
     }
     h += '</section>';
   }
-  return h + abre('metas-calculo', 'list', { t: 'Como é calculado' }, '<p class="note">Dívida: prestação para zerar o saldo até o prazo com os juros do contrato. Juntar: os RDBs atuais rendendo até o prazo (IR conforme o prazo de cada um) e o que falta coberto por aportes mensais a 100% do CDI, líquido de IR.</p>');
+  return h + abre('metas-calculo', 'list', { t: 'Como é calculado' }, '<p class="note">Dívida: prestação para zerar o saldo até o prazo com os juros do contrato. Juntar: cada RDB rende até o dia em que vence, já sem o IR. O que falta para a meta no prazo é dividido em valores iguais, investidos no dia 1º de cada mês, que também rendem até lá (100% do CDI, líquido de IR). O CDI vai do atual ao que o mercado espera nos contratos futuros (DI da B3).</p>');
 }
 
 const abatido = (b) => (b.itens || []).filter((i) => i.abate).reduce((s, i) => s + i.valor, 0); // recebido que desconta da categoria
